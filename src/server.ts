@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AuthStore } from "./auth.ts";
 import type { Language } from "./config.ts";
 import type { FileShare } from "./files.ts";
+import { FAVICON_ICO, ICON_PNG, ICON_SVG } from "./icon.ts";
 import type { Logger } from "./log.ts";
 import type { CallInfo, McpHandler } from "./mcp.ts";
 import { handleOAuth } from "./oauth-http.ts";
@@ -98,6 +99,45 @@ export function startServer(opts: ServerOptions): Promise<Server> {
       return;
     }
 
+    // 公开图标与根页元数据（免鉴权）：供 Gemini / ChatGPT / Claude 与浏览器获取应用图标。
+    if (req.method === "GET" || req.method === "HEAD") {
+      const sendAsset = (buf: Buffer, contentType: string) => {
+        res.writeHead(200, {
+          "Content-Type": contentType,
+          "Content-Length": String(buf.length),
+          "Cache-Control": "public, max-age=86400",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(req.method === "HEAD" ? undefined : buf);
+        done(200, req.method === "HEAD" ? 0 : buf.length);
+      };
+      if (url.pathname === "/favicon.ico") {
+        sendAsset(FAVICON_ICO, "image/x-icon");
+        return;
+      }
+      if (url.pathname === "/icon.png" || url.pathname === "/favicon.png" || url.pathname === "/apple-touch-icon.png" || url.pathname === "/apple-touch-icon-precomposed.png") {
+        sendAsset(ICON_PNG, "image/png");
+        return;
+      }
+      if (url.pathname === "/icon.svg" || url.pathname === "/favicon.svg") {
+        sendAsset(ICON_SVG, "image/svg+xml; charset=utf-8");
+        return;
+      }
+      if (url.pathname === "/") {
+        const html = Buffer.from(
+          '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>pi-mcp-bridge</title>'
+          + '<link rel="icon" type="image/png" sizes="128x128" href="/icon.png">'
+          + '<link rel="icon" type="image/svg+xml" href="/icon.svg">'
+          + '<link rel="icon" href="/favicon.ico">'
+          + '<link rel="apple-touch-icon" href="/icon.png">'
+          + "</head><body>pi-mcp-bridge MCP endpoint: <code>/mcp</code></body></html>",
+          "utf8",
+        );
+        sendAsset(html, "text/html; charset=utf-8");
+        return;
+      }
+    }
+
     if (url.pathname.startsWith("/f/") && (req.method === "GET" || req.method === "HEAD")) {
       const entry = opts.files.get(url.pathname.slice(3));
       if (!entry) {
@@ -175,7 +215,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
       }
     });
 
-    const info: CallInfo = { rpc: [], userAgent: String(req.headers["user-agent"] ?? ""), clientId, clientName };
+    const info: CallInfo = { rpc: [], userAgent: String(req.headers["user-agent"] ?? ""), publicBase: publicUrl, clientId, clientName };
     const reply = await opts.mcp.handle(body, info, controller.signal);
     const status = closedAfter !== undefined ? 499 : reply === undefined ? 202 : 200;
     const bytes = closedAfter !== undefined ? 0 : reply === undefined ? send(res, 202) : send(res, 200, reply);

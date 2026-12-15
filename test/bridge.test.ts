@@ -244,6 +244,27 @@ describe("pi-mcp-bridge", () => {
     const r = await call(process.platform === "win32" ? "powershell" : "bash", { command: "pwd", cwd: outside });
     assert.equal(r.result.isError, true);
   });
+
+  it("exposes serverInfo.icons and serves public icon endpoints", async () => {
+    const init = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, "x-forwarded-proto": "https", "x-forwarded-host": "agent.example.test" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } }),
+    });
+    const { result } = await init.json();
+    const icons = result.serverInfo.icons as { src: string; mimeType: string; sizes: string[] }[];
+    assert.ok(Array.isArray(icons) && icons.length >= 2);
+    assert.equal(icons[0]!.src, "https://agent.example.test/icon.png");
+    assert.equal(icons[0]!.mimeType, "image/png");
+    assert.ok(icons.some((i) => i.src.startsWith("data:image/png;base64,")));
+
+    for (const [p, ct] of [["/icon.png", "image/png"], ["/icon.svg", "image/svg+xml"], ["/favicon.ico", "image/x-icon"], ["/", "text/html"]] as const) {
+      const res = await fetch(`${base}${p}`);
+      assert.equal(res.status, 200, p);
+      assert.ok((res.headers.get("content-type") ?? "").includes(ct), `${p}: ${res.headers.get("content-type")}`);
+      assert.equal(res.headers.get("access-control-allow-origin"), "*");
+    }
+  });
 });
 
 describe("image probe", () => {

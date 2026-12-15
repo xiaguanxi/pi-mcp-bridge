@@ -1,10 +1,11 @@
 import { adaptResult, type ImageEncoding } from "./encoding.ts";
 import type { Hub } from "./hub.ts";
+import { serverIcons } from "./icon.ts";
 import type { Approvals } from "./policy.ts";
 import type { BridgeTool, ToolResult } from "./types.ts";
 
 export const SERVER_NAME = "pi-mcp-bridge";
-export const SERVER_VERSION = "0.1.0";
+export const SERVER_VERSION = "0.2.0";
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 interface JsonRpcMessage {
@@ -18,6 +19,8 @@ export interface CallInfo {
   rpc: string[];
   /** 请求的 User-Agent，用于按客户端调整编码。 */
   userAgent: string;
+  /** 当前请求的公网基础地址（用于生成 serverInfo.icons 的 HTTPS 图标链接）。 */
+  publicBase?: string;
   /** 已认证的客户端（OAuth client_id，或本机 token 的 "local"）。 */
   clientId: string;
   clientName: string;
@@ -100,7 +103,7 @@ export class McpHandler {
     try {
       switch (msg.method) {
         case "initialize":
-          return rpcResult(id, this.initialize(msg.params));
+          return rpcResult(id, this.initialize(msg.params, info));
         case "ping":
           return rpcResult(id, {});
         case "tools/list":
@@ -119,13 +122,13 @@ export class McpHandler {
     }
   }
 
-  private initialize(params: Record<string, unknown> | undefined): unknown {
+  private initialize(params: Record<string, unknown> | undefined, info: CallInfo): unknown {
     const requested = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
     const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
     return {
       protocolVersion,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: SERVER_NAME, title: "pi-mcp-bridge", version: SERVER_VERSION },
+      serverInfo: { name: SERVER_NAME, title: "pi-mcp-bridge", version: SERVER_VERSION, icons: serverIcons(info.publicBase) },
       instructions: this.instructions(),
     };
   }

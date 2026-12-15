@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { type AuthStore } from "./auth.ts";
 import { type Language, type PolicyMode, saveConfigPatch } from "./config.ts";
 import type { Hub } from "./hub.ts";
+import { FAVICON_ICO, ICON_PNG, ICON_SVG } from "./icon.ts";
 import type { Approvals, Decision } from "./policy.ts";
 import type { McpRegistry } from "./mcp-registry.ts";
 import type { SkillRegistry } from "./skills.ts";
@@ -199,6 +200,16 @@ export function startUi(opts: UiOptions): Promise<Server> {
         "Referrer-Policy": "no-referrer",
       });
       res.end(readFileSync(PAGE));
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/icon.svg" || url.pathname === "/icon.png" || url.pathname === "/favicon.ico")) {
+      const [buf, ct] = url.pathname === "/icon.svg"
+        ? [ICON_SVG, "image/svg+xml; charset=utf-8"]
+        : url.pathname === "/icon.png"
+          ? [ICON_PNG, "image/png"]
+          : [FAVICON_ICO, "image/x-icon"];
+      res.writeHead(200, { "Content-Type": ct, "Content-Length": String(buf.length), "Cache-Control": "public, max-age=86400" });
+      res.end(buf);
       return;
     }
 

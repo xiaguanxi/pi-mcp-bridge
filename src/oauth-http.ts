@@ -45,6 +45,7 @@ function esc(s: string): string {
 
 function page(title: string, body: string, lang: Language, refreshUrl?: string): string {
   return `<!doctype html><html lang="${lang === "zh" ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" sizes="128x128" href="/icon.png"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="icon" href="/favicon.ico">
 ${refreshUrl ? `<meta http-equiv="refresh" content="2;url=${esc(refreshUrl)}">` : ""}<title>${esc(title)}</title>
 <style>body{font:15px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#f6f7f9;color:#1f2328;margin:0;display:flex;justify-content:center;padding:48px 16px}
 .card{background:#fff;border:1px solid #d8dee4;border-radius:12px;padding:28px;max-width:460px;width:100%}h1{font-size:19px;margin:0 0 12px}.muted{color:#6e7781;font-size:13px}
