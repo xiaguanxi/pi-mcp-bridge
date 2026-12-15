@@ -1,7 +1,8 @@
 using System.Diagnostics;
-using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
@@ -37,6 +38,7 @@ internal sealed class MainForm : Form
     private bool _trayHintShown;
     private readonly Backend _backend = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private readonly JavaScriptSerializer _json = new();
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 2000 };
     private readonly EventWaitHandle _showEvent = new(false, EventResetMode.AutoReset, Program.ShowEventName);
     private readonly bool _startHidden;
@@ -107,12 +109,12 @@ internal sealed class MainForm : Form
         ApplyLanguage();
         UpdateCloseMenu();
 
-        _backend.Ready += info => BeginInvoke(() => OnBackendReady(info));
-        _backend.Exited += code => BeginInvoke(() => OnBackendExited(code));
+        _backend.Ready += info => BeginInvoke((Action)(() => OnBackendReady(info)));
+        _backend.Exited += code => BeginInvoke((Action)(() => OnBackendExited(code)));
         _poll.Tick += async (_, _) => await Poll();
 
         // 第二次启动 exe 时显示已有窗口。
-        ThreadPool.RegisterWaitForSingleObject(_showEvent, (_, _) => BeginInvoke(ShowWindow), null, Timeout.Infinite, false);
+        ThreadPool.RegisterWaitForSingleObject(_showEvent, (_, _) => BeginInvoke((Action)ShowWindow), null, Timeout.Infinite, false);
     }
 
     private void ApplyLanguage()
@@ -143,6 +145,12 @@ internal sealed class MainForm : Form
         SetTrayTip(stateText);
     }
 
+    private Task PostJson(string url, object payload)
+    {
+        var content = new StringContent(_json.Serialize(payload), Encoding.UTF8, "application/json");
+        return _http.PostAsync(url, content);
+    }
+
     private async Task SetLanguage(string lang)
     {
         var normalized = string.Equals(lang, "zh", StringComparison.OrdinalIgnoreCase) ? "zh" : "en";
@@ -155,7 +163,7 @@ internal sealed class MainForm : Form
         if (_backend.Info == null) return;
         try
         {
-            await _http.PostAsJsonAsync($"http://127.0.0.1:{_backend.Info.UiPort}/api/language", new { language = normalized });
+            await PostJson($"http://127.0.0.1:{_backend.Info.UiPort}/api/language", new { language = normalized });
             if (_webReady) _web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"refresh\"}");
         }
         catch (HttpRequestException)
@@ -263,14 +271,23 @@ internal sealed class MainForm : Form
         );
     }
 
+    private static string GetStr(Dictionary<string, object> map, string key) =>
+        map.TryGetValue(key, out var v) && v != null ? Convert.ToString(v) ?? "" : "";
+
+    private static int GetInt(Dictionary<string, object> map, string key) =>
+        map.TryGetValue(key, out var v) && v != null ? Convert.ToInt32(v) : 0;
+
+    private static bool GetBool(Dictionary<string, object> map, string key) =>
+        map.TryGetValue(key, out var v) && v is bool b && b;
+
     private async Task Poll()
     {
         if (_backend.Info == null) return;
         try
         {
-            var s = await _http.GetFromJsonAsync<JsonObject>($"http://127.0.0.1:{_backend.Info.UiPort}/api/summary");
-            if (s == null) return;
-            var lang = s["language"]?.GetValue<string>();
+            var raw = await _http.GetStringAsync($"http://127.0.0.1:{_backend.Info.UiPort}/api/summary");
+            if (_json.DeserializeObject(raw) is not Dictionary<string, object> s) return;
+            var lang = GetStr(s, "language");
             if ((lang == "en" || lang == "zh") && !string.Equals(lang, _settings.Language, StringComparison.OrdinalIgnoreCase))
             {
                 _settings.Language = lang;
@@ -278,8 +295,8 @@ internal sealed class MainForm : Form
                 ApplyLanguage();
             }
 
-            _paused = s["paused"]?.GetValue<bool>() ?? false;
-            var pending = (s["pendingApprovals"]?.GetValue<int>() ?? 0) + (s["pendingAuth"]?.GetValue<int>() ?? 0);
+            _paused = GetBool(s, "paused");
+            var pending = GetInt(s, "pendingApprovals") + GetInt(s, "pendingAuth");
             _pauseItem.Text = _paused ? L("Resume remote access", "恢复远程访问") : L("Pause remote access", "暂停远程访问");
             if (pending > 0) SetState(TrayState.Pending, L($"{pending} pending", $"{pending} 个请求等待确认"));
             else if (_paused) SetState(TrayState.Paused, L("Remote access paused", "已暂停远程访问"));
@@ -287,7 +304,7 @@ internal sealed class MainForm : Form
 
             if (pending > _lastPending)
             {
-                var auth = s["pendingAuth"]?.GetValue<int>() ?? 0;
+                var auth = GetInt(s, "pendingAuth");
                 _tray.ShowBalloonTip(
                     10000,
                     auth > 0 ? L("New client connection request", "有客户端请求连接") : L("Remote agent requests approval", "远程 Agent 请求确认"),
@@ -298,22 +315,22 @@ internal sealed class MainForm : Form
             }
             _lastPending = pending;
 
-            // 隧道断开或恢复时提示一次。
-            var tunnel = s["tunnel"]?.GetValue<string>() ?? "";
+            var tunnel = GetStr(s, "tunnel");
             if (tunnel != _lastTunnel)
             {
                 if (tunnel == "error")
                 {
+                    var errText = GetStr(s, "tunnelError");
                     _tray.ShowBalloonTip(
                         8000,
                         L("pi-mcp-bridge tunnel disconnected", "pi-mcp-bridge 隧道未连接"),
-                        s["tunnelError"]?.GetValue<string>() ?? L("Remote clients cannot connect right now. Open the Connect tab for details.", "远程客户端暂时无法访问。打开 pi-mcp-bridge 的“连接”页查看。"),
+                        string.IsNullOrEmpty(errText) ? L("Remote clients cannot connect right now. Open the Connect tab for details.", "远程客户端暂时无法访问。打开 pi-mcp-bridge 的“连接”页查看。") : errText,
                         ToolTipIcon.Warning
                     );
                 }
                 else if (tunnel == "connected" && _lastTunnel == "error")
                 {
-                    _tray.ShowBalloonTip(5000, L("pi-mcp-bridge tunnel restored", "pi-mcp-bridge 隧道已恢复"), s["publicUrl"]?.GetValue<string>() ?? "", ToolTipIcon.Info);
+                    _tray.ShowBalloonTip(5000, L("pi-mcp-bridge tunnel restored", "pi-mcp-bridge 隧道已恢复"), GetStr(s, "publicUrl"), ToolTipIcon.Info);
                 }
                 _lastTunnel = tunnel;
             }
@@ -331,7 +348,7 @@ internal sealed class MainForm : Form
         if (_backend.Info == null) return;
         try
         {
-            await _http.PostAsJsonAsync($"http://127.0.0.1:{_backend.Info.UiPort}/api/pause", new { paused = !_paused });
+            await PostJson($"http://127.0.0.1:{_backend.Info.UiPort}/api/pause", new { paused = !_paused });
             await Poll();
             if (_webReady) _web.CoreWebView2.PostWebMessageAsJson("{\"type\":\"refresh\"}");
         }
@@ -353,46 +370,48 @@ internal sealed class MainForm : Form
     private void SetTrayTip(string text)
     {
         var tip = $"pi-mcp-bridge · {text}";
-        _tray.Text = tip.Length > 63 ? tip[..63] : tip;
+        _tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        JsonNode? msg;
+        Dictionary<string, object>? msg;
         try
         {
-            msg = JsonNode.Parse(e.WebMessageAsJson);
+            msg = _json.DeserializeObject(e.WebMessageAsJson) as Dictionary<string, object>;
         }
-        catch (JsonException)
+        catch
         {
             return;
         }
-        var type = msg?["type"]?.GetValue<string>();
+        if (msg == null) return;
+        var type = GetStr(msg, "type");
         if (type != "pickFolder" && type != "pickFile") return;
-        var id = msg!["id"]?.GetValue<string>() ?? "";
+        var id = GetStr(msg, "id");
         string path = "";
         if (type == "pickFolder")
         {
+            var title = GetStr(msg, "title");
             using var dialog = new FolderBrowserDialog
             {
-                Description = msg["title"]?.GetValue<string>() ?? L("Select a folder to expose to remote agents", "选择要开放给远程 Agent 的文件夹"),
-                UseDescriptionForTitle = true,
+                Description = string.IsNullOrEmpty(title) ? L("Select a folder to expose to remote agents", "选择要开放给远程 Agent 的文件夹") : title,
                 ShowNewFolderButton = true,
             };
             if (dialog.ShowDialog(this) == DialogResult.OK) path = dialog.SelectedPath;
         }
         else
         {
+            var filter = GetStr(msg, "filter");
             using var dialog = new OpenFileDialog
             {
                 Title = L("Select MCP config file", "选择 MCP 配置文件"),
-                Filter = msg["filter"]?.GetValue<string>() ?? L("All files|*.*", "所有文件|*.*"),
+                Filter = string.IsNullOrEmpty(filter) ? L("All files|*.*", "所有文件|*.*") : filter,
                 CheckFileExists = true,
             };
             if (dialog.ShowDialog(this) == DialogResult.OK) path = dialog.FileName;
         }
-        var reply = new JsonObject { ["type"] = "pickFolderResult", ["id"] = id, ["path"] = path };
-        _web.CoreWebView2.PostWebMessageAsJson(reply.ToJsonString());
+        var reply = new Dictionary<string, object> { ["type"] = "pickFolderResult", ["id"] = id, ["path"] = path };
+        _web.CoreWebView2.PostWebMessageAsJson(_json.Serialize(reply));
     }
 
     /// <summary>窗口里只允许显示本机面板；其他链接交给默认浏览器。</summary>
@@ -408,7 +427,7 @@ internal sealed class MainForm : Form
     private void ShowMessage(string title, string detail)
     {
         if (!_webReady) return;
-        static string Esc(string s) => System.Net.WebUtility.HtmlEncode(s);
+        static string Esc(string s) => WebUtility.HtmlEncode(s);
         var tip = L("Right-click the tray icon to restart the background service or open logs.", "右键托盘图标可以重启后台服务或打开日志。");
         var html = $$"""
             <!doctype html><html><head><meta charset="utf-8"><style>
@@ -438,7 +457,7 @@ internal sealed class MainForm : Form
             if (action == CloseAction.Exit)
             {
                 e.Cancel = true;
-                BeginInvoke(ExitApp);
+                BeginInvoke((Action)ExitApp);
                 return;
             }
             e.Cancel = true;
@@ -464,25 +483,52 @@ internal sealed class MainForm : Form
     /// <summary>询问关闭窗口时的行为；返回 Ask 表示取消关闭。</summary>
     private CloseAction AskCloseAction()
     {
-        var tray = new TaskDialogButton(L("Minimize to tray", "最小化到托盘")) { Tag = CloseAction.Tray };
-        var exit = new TaskDialogButton(L("Exit pi-mcp-bridge", "退出 pi-mcp-bridge")) { Tag = CloseAction.Exit };
-        var page = new TaskDialogPage
+        using var dlg = new Form
         {
-            Caption = "pi-mcp-bridge",
-            Heading = L("Close window", "关闭窗口"),
+            Text = "pi-mcp-bridge",
+            Icon = Icons.AppIcon(),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ShowInTaskbar = false,
+            AutoScaleMode = AutoScaleMode.Dpi,
+            ClientSize = new Size(440, 180),
+            Font = new Font("Segoe UI", 9.5f),
+        };
+        var heading = new Label
+        {
+            Text = L("Close window", "关闭窗口"),
+            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+            Location = new Point(20, 16),
+            AutoSize = true,
+        };
+        var body = new Label
+        {
             Text = L(
                 "Minimizing to tray keeps pi-mcp-bridge running in the background so remote clients stay connected.\nExiting closes the tunnel and stops remote access.",
                 "最小化到托盘后，pi-mcp-bridge 继续在后台运行，远程客户端可以继续访问这台电脑。\n退出则会断开隧道，远程客户端无法访问。"
             ),
-            Icon = TaskDialogIcon.Information,
-            Buttons = { tray, exit, TaskDialogButton.Cancel },
-            DefaultButton = tray,
-            Verification = new TaskDialogVerificationCheckBox(L("Remember my choice (changeable under tray menu -> When closing window)", "记住我的选择（可以在托盘菜单的“关闭窗口时”里修改）")),
-            AllowCancel = true,
+            Location = new Point(20, 48),
+            Size = new Size(400, 52),
         };
-        var result = TaskDialog.ShowDialog(this, page);
-        if (result.Tag is not CloseAction chosen) return CloseAction.Ask;
-        if (page.Verification.Checked)
+        var remember = new CheckBox
+        {
+            Text = L("Remember my choice (changeable in tray menu)", "记住我的选择（可在托盘菜单中修改）"),
+            Location = new Point(20, 106),
+            AutoSize = true,
+        };
+        CloseAction chosen = CloseAction.Ask;
+        var trayBtn = new Button { Text = L("Minimize to tray", "最小化到托盘"), Location = new Point(120, 138), Size = new Size(118, 28) };
+        var exitBtn = new Button { Text = L("Exit app", "退出程序"), Location = new Point(246, 138), Size = new Size(92, 28) };
+        var cancelBtn = new Button { Text = L("Cancel", "取消"), Location = new Point(346, 138), Size = new Size(74, 28), DialogResult = DialogResult.Cancel };
+        trayBtn.Click += (_, _) => { chosen = CloseAction.Tray; dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+        exitBtn.Click += (_, _) => { chosen = CloseAction.Exit; dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+        dlg.AcceptButton = trayBtn;
+        dlg.CancelButton = cancelBtn;
+        dlg.Controls.AddRange(new Control[] { heading, body, remember, trayBtn, exitBtn, cancelBtn });
+        if (dlg.ShowDialog(this) != DialogResult.OK || chosen == CloseAction.Ask) return CloseAction.Ask;
+        if (remember.Checked)
         {
             _settings.CloseAction = chosen;
             _settings.Save();
@@ -539,7 +585,7 @@ internal sealed class MainForm : Form
     private void SetAutostart(bool enable)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enable) key.SetValue(RunValue, $"\"{Environment.ProcessPath}\" --minimized");
+        if (enable) key.SetValue(RunValue, $"\"{Application.ExecutablePath}\" --minimized");
         else key.DeleteValue(RunValue, false);
         _autostartItem.Checked = AutostartEnabled();
     }
@@ -561,7 +607,7 @@ internal sealed class MainForm : Form
     {
         var info = new NativeMethods.FLASHWINFO
         {
-            cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.FLASHWINFO>(),
+            cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(NativeMethods.FLASHWINFO)),
             hwnd = Handle,
             dwFlags = 0x3 | 0xC, // FLASHW_ALL | FLASHW_TIMERNOFG
             uCount = 5,

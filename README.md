@@ -19,7 +19,7 @@ Beyond simply exposing localhost, it is engineered around four design choices:
   - Automatic image downscaling and **client-aware image encoding** (Gemini Web drops standard `image` blocks and multiple text blocks, so `pi-mcp-bridge` automatically switches to embedded `resource` blobs + merged text for Gemini).
   - **Auto-backgrounding shell**: long commands automatically return a `task_id` before hitting web client (~125 s) or Cloudflare (~100 s) timeouts, so the agent can poll incrementally or kill the task.
 - **Zero-secret URL + local security controls**: Built-in OAuth 2.1 (RFC 7591 DCR, PKCE S256, refresh token rotation), per-folder RW/RO allowlist, interactive approval policies, dangerous-command interception, and one-click pause.
-- **Out-of-the-box Windows desktop app**: Release builds bundle `.NET 10`, `Node.js`, and `cloudflared` — download and run with zero prerequisites.
+- **Out-of-the-box Windows desktop app**: Runs on Windows 10/11's built-in `.NET Framework 4.8` and bundles `Node.js` + `cloudflared` — download and run with zero runtime installation.
 
 ---
 
@@ -60,7 +60,7 @@ Download from GitHub **Releases**:
 - **Installer**: `pi-mcp-bridge-v<version>-win-x64-setup.exe` (no admin rights required)
 - **Portable Zip**: `pi-mcp-bridge-v<version>-win-x64-portable.zip` (unzip and run `pi-mcp-bridge.exe`)
 
-Everything (`.NET 10 runtime`, `Node.js`, `cloudflared`) is bundled. Only Windows 10/11 (x64) with Edge WebView2 (preinstalled on Windows 11 and updated Windows 10) is needed.
+`Node.js` and `cloudflared` are bundled, and the lightweight tray shell runs directly on Windows 10/11's built-in `.NET Framework 4.8` + Edge WebView2 (preinstalled on Windows 11 and updated Windows 10).
 
 > - Unsigned release binaries may trigger Windows SmartScreen — click **More info → Run anyway**.
 > - On first launch, **no folders are exposed by default** for safety. Add your project folders in the **Folders** tab.

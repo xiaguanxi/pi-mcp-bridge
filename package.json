@@ -1,6 +1,6 @@
 {
   "name": "pi-mcp-bridge",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Expose pi-style local tools (read/write/edit/shell) to web agents over a stateless MCP endpoint.",
   "type": "module",
   "engines": {
@@ -24,7 +24,7 @@
     "url": "https://github.com/xiaguanxi/pi-mcp-bridge/issues"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0"
+    "@silvia-odwyer/photon-node": "0.3.4"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

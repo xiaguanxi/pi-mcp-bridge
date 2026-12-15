@@ -1,18 +1,16 @@
 ﻿<#
 .SYNOPSIS
-  构建 pi-mcp-bridge Windows 桌面程序与发布包。
+  构建 pi-mcp-bridge Windows 桌面程序与发布包（基于 Windows 10/11 系统自带的 .NET Framework 4.8，免装 .NET 运行时）。
 
 .DESCRIPTION
-  默认（开发模式）：快速发布非自包含单文件 pi-mcp-bridge.exe 到 dist\pi-mcp-bridge\，运行时从仓库根目录加载 src\main.ts。
+  默认（开发模式）：构建轻量 pi-mcp-bridge.exe 到 dist\pi-mcp-bridge\，运行时从仓库根目录加载 src\main.ts。
   -Bundle：额外复制 app\（src、生产依赖）以及 runtime\node.exe、runtime\cloudflared.exe 到 dist\pi-mcp-bridge\。
-  -SelfContained：将 .NET 10 桌面运行时打包进 pi-mcp-bridge.exe，目标 Windows 电脑无需安装 .NET 10。
-  -Zip：将 dist\pi-mcp-bridge\ 打包为 dist\pi-mcp-bridge-<Version>-win-x64-portable.zip。
-  -Installer：若本机已安装 Inno Setup（iscc.exe），额外生成单文件安装程序 dist\pi-mcp-bridge-<Version>-win-x64-setup.exe。
-  -Release：等价于 -Bundle -SelfContained -Zip -Installer（用于 GitHub Release 分发，其他 Windows 电脑开箱即用）。
+  -Zip：将 dist\pi-mcp-bridge\ 打包为 dist\pi-mcp-bridge-v<Version>-win-x64-portable.zip。
+  -Installer：若本机已安装 Inno Setup（iscc.exe），额外生成单文件安装程序 dist\pi-mcp-bridge-v<Version>-win-x64-setup.exe。
+  -Release：等价于 -Bundle -Zip -Installer -DownloadCloudflared（用于 GitHub Release 分发，其他 Windows 10/11 电脑开箱即用）。
 #>
 param(
   [switch]$Bundle,
-  [switch]$SelfContained,
   [switch]$Zip,
   [switch]$Installer,
   [switch]$Release,
@@ -26,7 +24,6 @@ $ErrorActionPreference = "Stop"
 
 if ($Release) {
   $Bundle = $true
-  $SelfContained = $true
   $Zip = $true
   $Installer = $true
   $DownloadCloudflared = $true
@@ -38,7 +35,6 @@ if (-not $Version) { $Version = $pkg.version }
 $cleanVersion = $Version.TrimStart("v")
 
 if (-not $Dotnet) {
-  # 优先用装有 SDK 的 dotnet：系统 PATH 里的可能只有运行时。
   $fromRoot = if ($env:DOTNET_ROOT) { Join-Path $env:DOTNET_ROOT "dotnet.exe" } else { $null }
   $dotnetCandidates = @(
     (Get-Command dotnet -ErrorAction SilentlyContinue).Source,
@@ -46,7 +42,7 @@ if (-not $Dotnet) {
     "$env:LOCALAPPDATA\pi-mcp-bridge-dev\dotnet\dotnet.exe"
   ) | Where-Object { $_ -and (Test-Path $_) }
   $Dotnet = $dotnetCandidates | Where-Object { & $_ --list-sdks } | Select-Object -First 1
-  if (-not $Dotnet) { throw "找不到 .NET SDK。请安装 .NET 10 SDK，或通过 -Dotnet 指定 dotnet.exe 路径。" }
+  if (-not $Dotnet) { throw "找不到 .NET SDK。请安装 .NET SDK，或通过 -Dotnet 指定 dotnet.exe 路径。" }
 }
 
 $dist = Join-Path $root "dist"
@@ -63,28 +59,28 @@ if ($Bundle -and (Test-Path $out)) {
 }
 New-Item -ItemType Directory -Force $out | Out-Null
 
-$scFlag = if ($SelfContained) { "true" } else { "false" }
-$publishArgs = @(
-  "publish", (Join-Path $PSScriptRoot "PiMcpBridge.Desktop.csproj"),
+$buildArgs = @(
+  "build", (Join-Path $PSScriptRoot "PiMcpBridge.Desktop.csproj"),
   "-c", "Release",
-  "-r", "win-x64",
-  "--self-contained", $scFlag,
   "-p:Version=$cleanVersion",
-  "-p:PublishSingleFile=true",
-  "-p:IncludeNativeLibrariesForSelfExtract=true",
+  "-p:DebugType=none",
+  "-p:DebugSymbols=false",
   "-o", $out
 )
-if ($SelfContained) {
-  $publishArgs += @(
-    "-p:EnableCompressionInSingleFile=true",
-    "-p:DebugType=none",
-    "-p:DebugSymbols=false"
-  )
-}
 
-Write-Host "正在构建 pi-mcp-bridge.exe（Version=$cleanVersion, SelfContained=$scFlag）..."
-& $Dotnet @publishArgs
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
+Write-Host "正在构建 pi-mcp-bridge.exe（Version=$cleanVersion, Target=net48）..."
+& $Dotnet @buildArgs
+if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
+
+# 清理用不到的文档、WPF 程序集和非 x64 WebView2Loader，保持目录极简。
+Get-ChildItem $out -Filter "*.xml" -ErrorAction SilentlyContinue | Remove-Item -Force
+Get-ChildItem $out -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force
+$wpfDll = Join-Path $out "Microsoft.Web.WebView2.Wpf.dll"
+if (Test-Path $wpfDll) { Remove-Item $wpfDll -Force }
+foreach ($arch in @("win-x86", "win-arm64")) {
+  $archDir = Join-Path $out "runtimes\$arch"
+  if (Test-Path $archDir) { Remove-Item $archDir -Recurse -Force }
+}
 
 if ($Bundle) {
   $app = Join-Path $out "app"
@@ -98,13 +94,6 @@ if ($Bundle) {
     if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
   } finally {
     Pop-Location
-  }
-
-  # 清理非 Windows 平台的原生二进制，减小发布包体积。
-  $nativeDir = Join-Path $app "node_modules\@earendil-works\pi-tui\native"
-  foreach ($plat in @("darwin", "linux")) {
-    $platDir = Join-Path $nativeDir $plat
-    if (Test-Path $platDir) { Remove-Item $platDir -Recurse -Force }
   }
 
   $runtime = Join-Path $out "runtime"
@@ -138,7 +127,6 @@ if ($Bundle) {
     Write-Warning "未找到 cloudflared.exe，已跳过打包。可传入 -CloudflaredPath 或 -DownloadCloudflared。"
   }
 
-  # 顺手放一份 LICENSE
   $license = Join-Path $root "LICENSE"
   if (Test-Path $license) { Copy-Item $license $out }
 }

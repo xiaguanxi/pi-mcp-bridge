@@ -1,11 +1,20 @@
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json;
+using System.Web.Script.Serialization;
 
 namespace PiMcpBridge.Desktop;
 
 /// <summary>后台 Node 服务（MCP、OAuth、工具）启动后输出的连接信息。</summary>
-internal sealed record ReadyInfo(string PanelUrl, int UiPort, string UiKey, int Port, string PublicUrl, string? Tunnel, string? TunnelError);
+internal sealed class ReadyInfo
+{
+    public string PanelUrl { get; set; } = "";
+    public int UiPort { get; set; }
+    public string UiKey { get; set; } = "";
+    public int Port { get; set; }
+    public string PublicUrl { get; set; } = "";
+    public string? Tunnel { get; set; }
+    public string? TunnelError { get; set; }
+}
 
 /// <summary>
 /// 管理后台 Node 进程：定位 node.exe 和程序目录，以 --shell 模式启动，解析 PI_MCP_BRIDGE_READY 行，
@@ -19,6 +28,7 @@ internal sealed class Backend : IDisposable
     private Process? _process;
     private readonly Queue<string> _tail = new();
     private readonly object _lock = new();
+    private readonly JavaScriptSerializer _json = new();
     private StreamWriter? _log;
     private bool _stopping;
 
@@ -41,7 +51,7 @@ internal sealed class Backend : IDisposable
     {
         var env = Environment.GetEnvironmentVariable("PI_MCP_BRIDGE_APP_ROOT");
         if (!string.IsNullOrWhiteSpace(env) && File.Exists(Path.Combine(env, "src", "main.ts"))) return env;
-        var exeDir = AppContext.BaseDirectory;
+        var exeDir = AppDomain.CurrentDomain.BaseDirectory;
         var bundled = Path.Combine(exeDir, "app");
         if (File.Exists(Path.Combine(bundled, "src", "main.ts"))) return bundled;
         for (var dir = new DirectoryInfo(exeDir); dir != null; dir = dir.Parent)
@@ -55,9 +65,9 @@ internal sealed class Backend : IDisposable
     /// <summary>node.exe：exe 旁边的 runtime\node.exe，否则从 PATH 查找。</summary>
     public static string? FindNode()
     {
-        var bundled = Path.Combine(AppContext.BaseDirectory, "runtime", "node.exe");
+        var bundled = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "node.exe");
         if (File.Exists(bundled)) return bundled;
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
         {
             try
             {
@@ -76,15 +86,15 @@ internal sealed class Backend : IDisposable
         if (Running) return;
         _stopping = false;
         Info = null;
-        var root = FindAppRoot() ?? throw new InvalidOperationException("找不到 pi-mcp-bridge 程序目录（src\\main.ts）。可设置环境变量 PI_MCP_BRIDGE_APP_ROOT 指向它。");
-        var node = FindNode() ?? throw new InvalidOperationException("找不到 node.exe。请安装 Node.js 22.19 或更高版本，或把 node.exe 放到 runtime\\ 目录。");
+        var root = FindAppRoot() ?? throw new InvalidOperationException("Cannot find pi-mcp-bridge app directory (src\\main.ts). Set PI_MCP_BRIDGE_APP_ROOT or reinstall.");
+        var node = FindNode() ?? throw new InvalidOperationException("Cannot find node.exe. Install Node.js 22.19+ or place node.exe in runtime\\.");
 
         Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
         _log?.Dispose();
         _log = new StreamWriter(new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true };
         WriteLog($"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} 启动后台：{node} （{root}）");
 
-        var psi = new ProcessStartInfo(node)
+        var psi = new ProcessStartInfo(node, "--no-warnings \"src\\main.ts\" --shell")
         {
             WorkingDirectory = root,
             UseShellExecute = false,
@@ -95,12 +105,9 @@ internal sealed class Backend : IDisposable
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        psi.ArgumentList.Add("--no-warnings");
-        psi.ArgumentList.Add(Path.Combine("src", "main.ts"));
-        psi.ArgumentList.Add("--shell");
-        psi.Environment["NO_COLOR"] = "1";
-        var bundledCloudflared = Path.Combine(AppContext.BaseDirectory, "runtime", "cloudflared.exe");
-        if (File.Exists(bundledCloudflared)) psi.Environment["PI_MCP_BRIDGE_CLOUDFLARED"] = bundledCloudflared;
+        psi.EnvironmentVariables["NO_COLOR"] = "1";
+        var bundledCloudflared = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "cloudflared.exe");
+        if (File.Exists(bundledCloudflared)) psi.EnvironmentVariables["PI_MCP_BRIDGE_CLOUDFLARED"] = bundledCloudflared;
 
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => OnLine(e.Data);
@@ -124,7 +131,7 @@ internal sealed class Backend : IDisposable
         {
             try
             {
-                var info = JsonSerializer.Deserialize<ReadyInfo>(line[ReadyPrefix.Length..], new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                var info = _json.Deserialize<ReadyInfo>(line.Substring(ReadyPrefix.Length));
                 if (info != null)
                 {
                     Info = info;
@@ -132,7 +139,7 @@ internal sealed class Backend : IDisposable
                     Ready?.Invoke(info);
                 }
             }
-            catch (JsonException ex)
+            catch (Exception ex)
             {
                 WriteLog($"无法解析就绪信息：{ex.Message}");
             }
@@ -169,6 +176,22 @@ internal sealed class Backend : IDisposable
         }
     }
 
+    private static void KillTree(int pid)
+    {
+        try
+        {
+            using var killer = Process.Start(new ProcessStartInfo("taskkill", $"/pid {pid} /T /F")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            killer?.WaitForExit(3000);
+        }
+        catch
+        {
+        }
+    }
+
     /// <summary>请求后台优雅退出（关闭 stdin），超时后结束整个进程树。</summary>
     public void Stop(TimeSpan timeout)
     {
@@ -186,7 +209,11 @@ internal sealed class Backend : IDisposable
                 catch (IOException)
                 {
                 }
-                if (!process.WaitForExit(timeout)) process.Kill(entireProcessTree: true);
+                if (!process.WaitForExit((int)timeout.TotalMilliseconds))
+                {
+                    KillTree(process.Id);
+                    try { if (!process.HasExited) process.Kill(); } catch { }
+                }
             }
         }
         catch (InvalidOperationException)

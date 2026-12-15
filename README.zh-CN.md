@@ -19,7 +19,7 @@
   - `read` 读取图片自动缩放，并按客户端自动切换编码（实测 Gemini 网页端会丢弃标准 `image` 块且只保留单个 text 块，因此对 Gemini 自动切换为嵌入资源 `resource` + 合并后的单个 text 块）；
   - **命令自动转后台**：超过等待时长的命令自动返回 `task_id` 继续在后台运行，避开云端客户端（约 125 秒）与 Cloudflare（约 100 秒）的单次调用超时限制。
 - **URL 无密钥 + 本机强安全控制**：内置 OAuth 2.1（RFC 7591 动态注册、PKCE S256、刷新令牌轮换），支持目录读写/只读白名单、分级审批、危险命令强制拦截与一键暂停。
-- **Windows 开箱即用**：Release 发布包已内置 `.NET 10`、`Node.js` 和 `cloudflared`，下载解压或安装后直接双击即可运行。
+- **Windows 开箱即用**：轻量桌面壳直接运行在 Windows 10/11 系统自带的 `.NET Framework 4.8` 上，Release 包内置 `Node.js` 和 `cloudflared`，下载解压或安装后直接双击即可运行。
 
 ---
 
@@ -60,7 +60,7 @@
 - **安装版**：`pi-mcp-bridge-v<版本>-win-x64-setup.exe`（双击安装，无需管理员权限）
 - **便携版**：`pi-mcp-bridge-v<版本>-win-x64-portable.zip`（解压后直接双击 `pi-mcp-bridge.exe`）
 
-发布包已**内置 .NET 10 运行时、Node.js 和 cloudflared**，在 Windows 10 / 11（x64）上可直接运行（旧版 Win10 若缺少 Edge WebView2，启动时会给出官方下载链接）。
+发布包已**内置 Node.js 和 cloudflared**，桌面外壳直接基于 Windows 10 / 11 系统自带的 `.NET Framework 4.8` 运行，免装 .NET 运行时（旧版 Win10 若缺少 Edge WebView2，启动时会给出官方下载链接）。
 
 > - 未签名的 Release 程序首次运行可能触发 Windows SmartScreen 提示，点击「更多信息 → 仍要运行」即可。
 > - 为保证安全，首次启动时**默认不开放任何本机目录**，请在「Folders / 目录」页添加需要授权的文件夹。

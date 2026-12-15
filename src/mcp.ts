@@ -5,7 +5,7 @@ import type { Approvals } from "./policy.ts";
 import type { BridgeTool, ToolResult } from "./types.ts";
 
 export const SERVER_NAME = "pi-mcp-bridge";
-export const SERVER_VERSION = "0.2.1";
+export const SERVER_VERSION = "0.2.2";
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 interface JsonRpcMessage {

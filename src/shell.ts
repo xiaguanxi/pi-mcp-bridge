@@ -1,15 +1,10 @@
-import { writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { constants, existsSync, writeFileSync } from "node:fs";
+import { access } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {
-  type BashOperations,
-  createLocalBashOperations,
-  createLocalPowerShellOperations,
-  formatSize,
-  getPowerShellConfig,
-  truncateTail,
-} from "@earendil-works/pi-coding-agent";
 import type { PathGuard } from "./paths.ts";
+import { formatSize, truncateTail } from "./truncate.ts";
 import type { ToolResult } from "./types.ts";
 
 export interface ShellInput {
@@ -48,6 +43,88 @@ const MAX_TASK_MEMORY = 32 * 1024 * 1024;
 const KEEP_FINISHED_MS = 30 * 60 * 1000;
 const MAX_RUNNING_TASKS = 8;
 
+const POWERSHELL_ARGS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
+
+function findOnPath(exe: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, exe);
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+function resolvePowerShell(configured?: string): { shell: string; args: string[]; isPwsh7: boolean } {
+  if (configured) return { shell: configured, args: POWERSHELL_ARGS, isPwsh7: /pwsh(\.exe)?$/i.test(configured) };
+  let shell = findOnPath("pwsh.exe");
+  if (!shell && process.env.ProgramFiles) {
+    const pwsh7 = path.win32.join(process.env.ProgramFiles, "PowerShell", "7", "pwsh.exe");
+    if (existsSync(pwsh7)) shell = pwsh7;
+  }
+  if (shell) return { shell, args: POWERSHELL_ARGS, isPwsh7: true };
+  shell = findOnPath("powershell.exe");
+  if (!shell && process.env.SystemRoot) {
+    const winPs = path.win32.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    if (existsSync(winPs)) shell = winPs;
+  }
+  return { shell: shell ?? "powershell.exe", args: POWERSHELL_ARGS, isPwsh7: false };
+}
+
+function resolveBash(configured?: string): { shell: string; args: string[] } {
+  if (configured) return { shell: configured, args: ["-c"] };
+  for (const candidate of ["/bin/bash", "/usr/bin/bash"]) if (existsSync(candidate)) return { shell: candidate, args: ["-c"] };
+  return { shell: findOnPath("bash") ?? "/bin/sh", args: ["-c"] };
+}
+
+function killTree(pid: number): void {
+  try {
+    if (process.platform === "win32") spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    else process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // 进程已退出
+    }
+  }
+}
+
+async function execCommand(
+  shell: string,
+  args: string[],
+  command: string,
+  cwd: string,
+  opts: { onData: (data: Buffer) => void; signal: AbortSignal; env: Record<string, string | undefined> },
+): Promise<{ exitCode: number | null }> {
+  if (opts.signal.aborted) throw new Error("aborted");
+  await access(cwd, constants.F_OK).catch(() => {
+    throw new Error(`Working directory does not exist: ${cwd}`);
+  });
+  return new Promise((resolve, reject) => {
+    const child = spawn(shell, [...args, command], {
+      cwd,
+      env: opts.env,
+      detached: process.platform !== "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    const onAbort = () => {
+      if (child.pid) killTree(child.pid);
+    };
+    opts.signal.addEventListener("abort", onAbort, { once: true });
+    child.stdout?.on("data", opts.onData);
+    child.stderr?.on("data", opts.onData);
+    child.once("error", (err) => {
+      opts.signal.removeEventListener("abort", onAbort);
+      reject(err);
+    });
+    child.once("close", (code) => {
+      opts.signal.removeEventListener("abort", onAbort);
+      resolve({ exitCode: code });
+    });
+  });
+}
+
 export interface ShellOptions {
   kind: "powershell" | "bash";
   shellPath?: string;
@@ -67,25 +144,22 @@ export interface ShellOptions {
  */
 export class ShellRunner {
   readonly name: "powershell" | "bash";
-  private readonly ops: BashOperations;
   private readonly tasks = new Map<string, Task>();
   private nextId = 1;
   private readonly options: ShellOptions;
-
-  private readonly isPwsh7: boolean;
+  private readonly resolved: { shell: string; args: string[]; isPwsh7: boolean };
 
   constructor(options: ShellOptions) {
     this.options = options;
     this.name = options.kind;
-    this.ops = options.kind === "powershell"
-      ? createLocalPowerShellOperations()
-      : createLocalBashOperations(options.shellPath ? { shellPath: options.shellPath } : undefined);
-    this.isPwsh7 = options.kind === "powershell" ? detectPwsh7() : false;
+    this.resolved = options.kind === "powershell"
+      ? resolvePowerShell(options.shellPath)
+      : { ...resolveBash(options.shellPath), isPwsh7: false };
   }
 
   get description(): string {
     const shellLabel = this.name === "powershell"
-      ? (this.isPwsh7
+      ? (this.resolved.isPwsh7
         ? "PowerShell 7 (pwsh) on Windows"
         : "Windows PowerShell 5.1 (powershell.exe) on Windows (do not use && or || chaining; use ; and check $LASTEXITCODE)")
       : "bash";
@@ -171,8 +245,8 @@ export class ShellRunner {
     const extra = this.options.setup?.() ?? { env: {}, prelude: "" };
     const env = { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1", PI_MCP_BRIDGE: "1", ...extra.env };
     const onData = (data: Buffer) => this.append(task, decoder.decode(data, { stream: true }));
-    task.finished = this.ops
-      .exec(this.prefix() + extra.prelude + command + (extra.suffix ?? ""), cwd, { onData, signal: controller.signal, env })
+    const fullCommand = this.prefix() + extra.prelude + command + (extra.suffix ?? "");
+    task.finished = execCommand(this.resolved.shell, this.resolved.args, fullCommand, cwd, { onData, signal: controller.signal, env })
       .then(
         ({ exitCode }) => {
           task.exitCode = exitCode;
@@ -195,7 +269,7 @@ export class ShellRunner {
   /** PowerShell 默认按系统代码页输出，中文 Windows 下会乱码；统一改为 UTF-8。 */
   private prefix(): string {
     if (this.name !== "powershell") return "";
-    return "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8; ";
+    return "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}; ";
   }
 
   private append(task: Task, text: string): void {
@@ -265,14 +339,6 @@ export class ShellRunner {
     for (const [id, task] of this.tasks) {
       if (task.done && task.endedAt && now - task.endedAt > KEEP_FINISHED_MS) this.tasks.delete(id);
     }
-  }
-}
-
-function detectPwsh7(): boolean {
-  try {
-    return /pwsh(\.exe)?$/i.test(getPowerShellConfig().shell);
-  } catch {
-    return false;
   }
 }
 
