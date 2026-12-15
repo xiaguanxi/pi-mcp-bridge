@@ -1,6 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="#1f2937"/>
-  <text x="59" y="84" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="72" font-weight="700">π</text>
-  <circle cx="96" cy="96" r="26" fill="#ffffff"/>
-  <circle cx="96" cy="96" r="21" fill="#16a34a"/>
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="55%" stop-color="#3b49df"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="76%" cy="24%" r="52%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#glow)"/>
+  <path fill="#ffffff" d="M31 53c2-11 9-16 21-16h42v10H68c-8 1-14 4-19 10l-7 33c-1.5 6-5 9-10 9-4.5 0-8-3-8-7.5 0-2 .6-4.2 1.6-6.5l14-27c1.6-3.2 3.2-6 4.4-8.5H45c-4.5 0-8 2-10 7.5l-4-4zm37 3h11l-4 27c-.5 4 1.5 6.5 5 6.5 3.2 0 5.6-1.8 7.5-5.5l4 3.5c-3 7-8.5 11.5-15.5 11.5-8.5 0-13.5-5.8-12.5-15.5L68 56z"/>
+  <path fill="#ffffff" d="M98 18c1.2 6.8 3.2 8.8 10 10-6.8 1.2-8.8 3.2-10 10-1.2-6.8-3.2-8.8-10-10 6.8-1.2 8.8-3.2 10-10z"/>
 </svg>

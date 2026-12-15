@@ -256,7 +256,8 @@ describe("pi-mcp-bridge", () => {
     assert.ok(Array.isArray(icons) && icons.length >= 2);
     assert.equal(icons[0]!.src, "https://agent.example.test/icon.png");
     assert.equal(icons[0]!.mimeType, "image/png");
-    assert.ok(icons.some((i) => i.src.startsWith("data:image/png;base64,")));
+    assert.equal(icons[1]!.src, "https://agent.example.test/icon.svg");
+    assert.equal(icons[1]!.mimeType, "image/svg+xml");
 
     for (const [p, ct] of [["/icon.png", "image/png"], ["/icon.svg", "image/svg+xml"], ["/favicon.ico", "image/x-icon"], ["/", "text/html"]] as const) {
       const res = await fetch(`${base}${p}`);

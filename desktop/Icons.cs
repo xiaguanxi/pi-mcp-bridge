@@ -1,5 +1,5 @@
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace PiMcpBridge.Desktop;
@@ -13,10 +13,12 @@ internal enum TrayState
     Error,
 }
 
-/// <summary>运行时绘制图标：深色圆角方块里一个 π，右下角的圆点表示状态。</summary>
+/// <summary>窗口与托盘图标：基于内嵌应用图标（蓝紫渐变 π + 星芒），托盘图标在右下角叠加状态圆点。</summary>
 internal static class Icons
 {
     private static readonly Dictionary<(TrayState, int), Icon> Cache = new();
+    private static Icon? _appIcon;
+    private static Bitmap? _baseBitmap;
 
     public static Color ColorOf(TrayState state) => state switch
     {
@@ -27,6 +29,24 @@ internal static class Icons
         _ => Color.FromArgb(37, 99, 235),
     };
 
+    public static Icon AppIcon()
+    {
+        if (_appIcon != null) return _appIcon;
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PiMcpBridge.Desktop.app.ico");
+        _appIcon = stream != null ? new Icon(stream, 64, 64) : For(TrayState.Running, 64);
+        return _appIcon;
+    }
+
+    private static Bitmap? BaseBitmap()
+    {
+        if (_baseBitmap != null) return _baseBitmap;
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PiMcpBridge.Desktop.app.ico");
+        if (stream == null) return null;
+        using var icon = new Icon(stream, 64, 64);
+        _baseBitmap = icon.ToBitmap();
+        return _baseBitmap;
+    }
+
     public static Icon For(TrayState state, int size = 32)
     {
         if (Cache.TryGetValue((state, size), out var cached)) return cached;
@@ -34,23 +54,26 @@ internal static class Icons
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.Clear(Color.Transparent);
-            var pad = size / 16f;
-            var rect = new RectangleF(pad, pad, size - 2 * pad, size - 2 * pad);
-            using (var path = RoundRect(rect, size / 4.5f))
-            using (var bg = new SolidBrush(Color.FromArgb(31, 41, 55)))
+
+            var baseBmp = BaseBitmap();
+            if (baseBmp != null)
             {
-                g.FillPath(bg, path);
+                g.DrawImage(baseBmp, new Rectangle(0, 0, size, size));
             }
-            using (var font = new Font("Segoe UI", size * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var fg = new SolidBrush(Color.White))
+            else
             {
-                var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                g.DrawString("π", font, fg, new RectangleF(0, -size * 0.04f, size * 0.92f, size), fmt);
+                var pad = size / 16f;
+                var rect = new RectangleF(pad, pad, size - 2 * pad, size - 2 * pad);
+                using var bg = new LinearGradientBrush(rect, Color.FromArgb(29, 78, 216), Color.FromArgb(124, 58, 237), 315f);
+                g.FillRectangle(bg, rect);
             }
-            var d = size * 0.42f;
-            var dot = new RectangleF(size - d - pad * 0.5f, size - d - pad * 0.5f, d, d);
+
+            var padDot = size / 16f;
+            var d = size * 0.40f;
+            var dot = new RectangleF(size - d - padDot * 0.4f, size - d - padDot * 0.4f, d, d);
             using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, RectangleF.Inflate(dot, size / 24f, size / 24f));
             using (var fill = new SolidBrush(ColorOf(state))) g.FillEllipse(fill, dot);
         }
@@ -59,18 +82,6 @@ internal static class Icons
         DestroyIcon(handle);
         Cache[(state, size)] = icon;
         return icon;
-    }
-
-    private static GraphicsPath RoundRect(RectangleF r, float radius)
-    {
-        var path = new GraphicsPath();
-        var d = radius * 2;
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
     }
 
     [DllImport("user32.dll", SetLastError = true)]

@@ -54,7 +54,7 @@ internal sealed class MainForm : Form
     {
         _startHidden = startHidden;
         Text = "pi-mcp-bridge";
-        Icon = Icons.For(TrayState.Running, 64);
+        Icon = Icons.AppIcon();
         MinimumSize = new Size(760, 520);
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1100, 760);

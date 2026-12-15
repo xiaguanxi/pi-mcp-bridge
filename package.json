@@ -1,6 +1,6 @@
 {
   "name": "pi-mcp-bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Expose pi-style local tools (read/write/edit/shell) to web agents over a stateless MCP endpoint.",
   "type": "module",
   "engines": {
