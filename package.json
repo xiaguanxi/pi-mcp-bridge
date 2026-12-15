@@ -1,0 +1,33 @@
+{
+  "name": "pi-mcp-bridge",
+  "version": "0.2.0",
+  "description": "Expose pi-style local tools (read/write/edit/shell) to web agents over a stateless MCP endpoint.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "pi-mcp-bridge": "src/main.ts"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xiaguanxi/pi-mcp-bridge.git"
+  },
+  "homepage": "https://github.com/xiaguanxi/pi-mcp-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/xiaguanxi/pi-mcp-bridge/issues"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2"
+  }
+}

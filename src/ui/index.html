@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pi-mcp-bridge</title>
+<style>
+  :root { --fg:#1f2328; --muted:#6e7781; --card:#fff; --bg:#f6f7f9; --sec:#f3f4f6; --border:#d8dee4; --primary:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --code:#f6f8fa; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#8b949e; --card:#161b22; --bg:#0d1117; --sec:#21262d; --border:#30363d; --code:#1c2128; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1100px; margin:0 auto; padding:14px; }
+  .bar { display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid var(--border); border-radius:8px; background:var(--card); flex-wrap:wrap; }
+  .brand { font-weight:600; font-size:14px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); display:inline-block; }
+  .dot.paused { background:var(--warn); } .dot.off { background:var(--bad); }
+  .grow { flex:1; min-width:120px; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--sec); color:var(--muted); white-space:nowrap; }
+  .pill.ok { color:var(--ok); } .pill.warn { color:var(--warn); } .pill.bad { color:var(--bad); }
+  button { font:inherit; cursor:pointer; border:1px solid var(--border); background:var(--card); color:var(--fg); border-radius:6px; padding:5px 10px; }
+  button:hover { border-color:var(--primary); }
+  button.primary { background:var(--primary); color:#fff; border-color:var(--primary); }
+  button.danger { color:var(--bad); } button.small { padding:2px 8px; font-size:12px; }
+  .tabs { display:flex; gap:4px; margin:10px 0; flex-wrap:wrap; }
+  .tab { border:none; background:transparent; color:var(--muted); padding:6px 12px; }
+  .tab.active { background:var(--sec); color:var(--fg); font-weight:600; }
+  .badge { display:inline-block; min-width:16px; padding:0 5px; margin-left:4px; border-radius:999px; background:var(--bad); color:#fff; font-size:11px; text-align:center; }
+  .panel { display:none; } .panel.active { display:block; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+  .card { border:1px solid var(--border); border-radius:8px; background:var(--card); padding:12px 14px; margin-bottom:10px; }
+  .card h3 { margin:0 0 8px; font-size:13px; }
+  .stat { font-size:22px; font-weight:600; } .sub { color:var(--muted); font-size:12px; }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; word-break:break-all; }
+  .url { font-family:ui-monospace,Consolas,monospace; font-size:12px; background:var(--code); padding:3px 8px; border-radius:6px; }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:6px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:500; }
+  tr.act { cursor:pointer; } tr.act:hover td { background:var(--sec); }
+  .detail td { background:var(--code); } pre { margin:0; white-space:pre-wrap; word-break:break-all; font-family:ui-monospace,Consolas,monospace; font-size:12px; max-height:360px; overflow:auto; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .item { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); } .item:last-child { border-bottom:none; }
+  .seg { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+  .seg button { border:none; border-radius:0; } .seg button.on { background:var(--primary); color:#fff; }
+  .toggle { position:relative; width:34px; height:20px; border-radius:999px; background:var(--border); border:none; padding:0; flex:none; }
+  .toggle::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .15s; }
+  .toggle.on { background:var(--ok); } .toggle.on::after { left:16px; }
+  .alert { border:1px solid var(--warn); border-left-width:4px; border-radius:8px; background:var(--card); padding:12px 14px; margin-bottom:10px; }
+  .alert.danger { border-color:var(--bad); }
+  .cmd { background:var(--code); border-radius:6px; padding:8px 10px; margin:8px 0; font-family:ui-monospace,Consolas,monospace; font-size:12px; white-space:pre-wrap; word-break:break-all; max-height:200px; overflow:auto; }
+  .timer { height:4px; background:var(--sec); border-radius:2px; overflow:hidden; margin:8px 0; } .timer > div { height:100%; background:var(--warn); }
+  .empty { color:var(--muted); padding:8px 0; }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .chip { border-radius:999px; padding:2px 10px; font-size:12px; } .chip.on { background:var(--primary); color:#fff; border-color:var(--primary); }
+  #err { display:none; color:var(--bad); margin:8px 0; }
+  .inp { font:inherit; width:100%; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--card); color:var(--fg); margin-top:2px; }
+  .inp:focus { outline:none; border-color:var(--primary); }
+  .hitem { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); } .hitem:last-child { border-bottom:none; }
+  .hmark { width:18px; flex:none; font-weight:700; } .hmark.ok { color:var(--ok); } .hmark.bad { color:var(--bad); }
+  .toast { position:fixed; right:16px; bottom:16px; background:var(--fg); color:var(--bg); padding:8px 14px; border-radius:8px; font-size:12px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.show { opacity:.92; }
+  details > summary { cursor:pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span class="dot" id="dot"></span>
+    <span class="brand">pi-mcp-bridge</span>
+    <span class="pill" id="statusText" data-i18n="connecting">Connecting…</span>
+    <span class="url grow" id="publicUrl"></span>
+    <button class="small" data-copy="publicUrl" data-i18n="copyUrl">Copy URL</button>
+    <span class="pill" id="tunnelPill"></span>
+    <button class="small" id="pauseBtn" data-i18n="pauseAccess">Pause remote access</button>
+    <button class="small" id="langBtn" title="Switch language">中文</button>
+  </div>
+  <div id="err"></div>
+
+  <div id="alerts" style="margin-top:10px"></div>
+
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-tab="overview" data-i18n="tabOverview">Overview</button>
+    <button class="tab" data-tab="activity" data-i18n="tabActivity">Activity</button>
+    <button class="tab" data-tab="folders" data-i18n="tabFolders">Folders</button>
+    <button class="tab" data-tab="ext" data-i18n="tabExt">Skills &amp; MCP</button>
+    <button class="tab" data-tab="connect" data-i18n="tabConnect">Connect</button>
+    <button class="tab" data-tab="clients" data-i18n="tabClients">Clients</button>
+    <button class="tab" data-tab="settings" data-i18n="tabSettings">Settings</button>
+  </div>
+
+  <section class="panel active" id="p-overview">
+    <div class="grid">
+      <div class="card"><div class="sub" data-i18n="statCalls">Tool calls</div><div class="stat" id="sCalls">0</div><div class="sub" id="sErr"></div></div>
+      <div class="card"><div class="sub" data-i18n="statRunning">Running</div><div class="stat" id="sRunning">0</div><div class="sub" data-i18n="statRunningSub">Executing or awaiting approval</div></div>
+      <div class="card"><div class="sub" data-i18n="statClients">Authorized clients</div><div class="stat" id="sClients">0</div><div class="sub" id="sClientNames"></div></div>
+      <div class="card"><div class="sub" data-i18n="statPolicy">Approval policy</div><div class="stat" style="font-size:16px" id="sPolicy"></div><div class="sub" id="sUptime"></div></div>
+    </div>
+    <div class="card"><h3 data-i18n="recentActivity">Recent activity</h3><table><tbody id="recent"></tbody></table></div>
+  </section>
+
+  <section class="panel" id="p-activity">
+    <div class="filters" id="filters">
+      <button class="chip on" data-f="all" data-i18n="filterAll">All</button>
+      <button class="chip" data-f="read">read</button>
+      <button class="chip" data-f="write">write / edit</button>
+      <button class="chip" data-f="shell" data-i18n="filterShell">Shell</button>
+      <button class="chip" data-f="err" data-i18n="filterErr">Failed / Denied</button>
+    </div>
+    <div class="card" style="padding:4px 10px">
+      <table>
+        <thead><tr>
+          <th style="width:76px" data-i18n="colTime">Time</th>
+          <th style="width:110px" data-i18n="colClient">Client</th>
+          <th style="width:86px" data-i18n="colTool">Tool</th>
+          <th data-i18n="colSummary">Summary</th>
+          <th style="width:74px" data-i18n="colDuration">Duration</th>
+          <th style="width:74px" data-i18n="colStatus">Status</th>
+        </tr></thead>
+        <tbody id="acts"></tbody>
+      </table>
+    </div>
+    <div class="sub" data-i18n="clickToExpand">Click a row to expand output.</div>
+  </section>
+
+  <section class="panel" id="p-clients">
+    <div class="card">
+      <h3 data-i18n="authorizedClients">Authorized clients</h3>
+      <table><thead><tr>
+        <th data-i18n="colName">Name</th>
+        <th data-i18n="colRedirectHost">Redirect host</th>
+        <th data-i18n="colApproved">Approved</th>
+        <th data-i18n="colLastUsed">Last used</th>
+        <th data-i18n="colGrants">Temp grants</th>
+        <th></th>
+      </tr></thead><tbody id="clients"></tbody></table>
+    </div>
+    <div class="card sub" data-i18n="clientsHint">When adding a custom MCP app in Gemini / ChatGPT / Claude, paste the public URL above and leave auth credentials empty. Approve the connection prompt here. Revoking immediately invalidates the client's tokens.</div>
+  </section>
+
+  <section class="panel" id="p-settings">
+    <div class="card">
+      <h3 data-i18n="langTitle">Language / 语言</h3>
+      <div class="seg" id="langSeg">
+        <button data-lang="en">English</button>
+        <button data-lang="zh">简体中文</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3 data-i18n="statPolicy">Approval policy</h3>
+      <div class="seg" id="policySeg">
+        <button data-p="auto" data-i18n="policyAuto">Auto</button>
+        <button data-p="ask-writes" data-i18n="policyAskWrites">Ask on writes &amp; shell</button>
+        <button data-p="ask-all" data-i18n="policyAskAll">Ask every time</button>
+      </div>
+      <p class="sub" id="policyHint"></p>
+    </div>
+    <div class="card">
+      <h3 data-i18n="passphraseTitle">Fallback passphrase</h3>
+      <div class="row"><span class="mono" id="pass">••••••••</span><button class="small" id="showPass" data-i18n="show">Show</button></div>
+      <p class="sub" data-i18n="passphraseHint">Use this passphrase on the OAuth page when you are away from your PC. One wrong attempt voids that request. Delete passphrase from config.json and restart to rotate it.</p>
+    </div>
+    <div class="card"><h3 data-i18n="toolsTitle">Exposed MCP tools</h3><div id="tools" class="mono"></div></div>
+  </section>
+
+  <section class="panel" id="p-ext">
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0" data-i18n="skillsTitle">Skills</h3><span class="sub" id="skCount"></span><button class="small" data-ext="sk-refresh" data-i18n="refresh">Refresh</button><button class="small primary" data-ext="sk-add" data-i18n="addSkillDir">Add skill folder…</button></div>
+      <p class="sub" style="margin-top:0" data-i18n="skillsHint">Enabled skills are listed in server instructions (name, description, SKILL.md path) so the model loads them on demand via read. Disabling a source hides all skills inside it; earlier sources win on name collisions.</p>
+      <div id="skSources"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0" data-i18n="localMcpTitle">Local MCP servers</h3><span class="sub" id="mcCount"></span><button class="small" data-ext="mc-refresh" data-i18n="reloadConfig">Reload configs</button><button class="small primary" data-ext="mc-add" data-i18n="addMcpFile">Add config file…</button></div>
+      <p class="sub" style="margin-top:0" id="mcpHint"></p>
+      <div id="mcSources"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-folders">
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0" data-i18n="foldersTitle">Allowed folders</h3><button class="primary" id="addFolder" data-i18n="addFolder">Add folder…</button></div>
+      <div id="folders"></div>
+    </div>
+    <div class="card sub">
+      <div data-i18n="folderRule1">· Disabled folders are hidden from the model and blocked for read/write/shell. Changes apply immediately without restarting.</div>
+      <div data-i18n="folderRule2">· The first enabled read-write folder is the default working directory for relative paths and shell commands.</div>
+      <div data-i18n="folderRule3">· Read-only folders allow reading files only. Shell commands run with your OS user privileges, so avoid exposing sensitive directories.</div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-connect">
+    <div class="card">
+      <h3 data-i18n="mcpUrlTitle">MCP endpoint URL</h3>
+      <div class="row"><span class="url grow" id="cUrl"></span><button class="small primary" data-copy="cUrl" data-i18n="copy">Copy</button></div>
+      <p class="sub" id="cUrlHint"></p>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0" data-i18n="tunnelTitle">Cloudflare Tunnel</h3><span class="pill" id="tStatus"></span></div>
+      <div class="seg" id="tMode">
+        <button data-mode="none" data-i18n="modeNone">Disabled</button>
+        <button data-mode="quick" data-i18n="modeQuick">Quick Tunnel (temporary URL)</button>
+        <button data-mode="named" data-i18n="modeNamed">Named Tunnel (fixed domain)</button>
+      </div>
+      <p class="sub" id="tModeHint"></p>
+      <div id="tNamed">
+        <div class="row" style="align-items:flex-start;gap:12px">
+          <label class="grow" style="min-width:240px"><div class="sub" data-i18n="publicHostname">Public hostname</div><input id="tHost" class="inp" placeholder="agent.example.com" autocomplete="off"></label>
+          <label class="grow" style="min-width:240px"><div class="sub">Tunnel Token <span id="tTokenState"></span></div><input id="tToken" class="inp" type="password" data-i18n-ph="tokenPh" placeholder="Paste to set or replace; leave blank to keep current" autocomplete="off"></label>
+        </div>
+        <div class="row" style="margin-top:6px"><span class="sub" data-i18n="serviceUrlLabel">Service URL for this hostname in Cloudflare:</span><span class="url" id="tService"></span><button class="small" data-copy="tService" data-i18n="copy">Copy</button></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="tSave" data-i18n="saveConnect">Save &amp; Connect</button>
+        <button id="tRestart" data-i18n="reconnect">Reconnect</button>
+        <button id="tStop" data-i18n="disconnect">Disconnect</button>
+        <button class="danger" id="tClearToken" data-i18n="clearToken">Clear Token</button>
+      </div>
+      <div id="tError" class="alert danger" style="display:none;margin:10px 0 0"></div>
+      <details style="margin-top:10px"><summary class="sub" data-i18n="cfOutput">cloudflared output</summary><div class="sub" id="tBin" style="margin:6px 0"></div><pre id="tLog" class="cmd"></pre></details>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0" data-i18n="healthTitle">Health check</h3><span class="sub" id="hAt"></span><button class="small primary" id="hRun" data-i18n="check">Check</button></div>
+      <div id="hItems"><div class="empty" data-i18n="notChecked">Not checked yet.</div></div>
+      <p class="sub" data-i18n="healthNote">Public checks run from this PC (through your local proxy/TUN); remote clients connect from their own networks.</p>
+    </div>
+    <details class="card">
+      <summary><b data-i18n="namedGuideTitle">Named Tunnel setup guide</b></summary>
+      <ol class="sub" id="namedGuide" style="margin:8px 0 0;padding-left:18px"></ol>
+    </details>
+  </section>
+</div>
+
+<script>
+(() => {
+  const key = new URLSearchParams(location.hash.slice(1)).get("k") || sessionStorage.getItem("pbk") || "";
+  if (key) { sessionStorage.setItem("pbk", key); history.replaceState(null, "", location.pathname); }
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  const I18N = {
+    en: {
+      connecting: "Connecting…", disconnected: "Disconnected", running: "Running", paused: "Paused · rejecting remote calls",
+      copyUrl: "Copy URL", copy: "Copy", copied: "Copied",
+      pauseAccess: "Pause remote access", resumeAccess: "Resume remote access",
+      tabOverview: "Overview", tabActivity: "Activity", tabFolders: "Folders", tabExt: "Skills & MCP", tabConnect: "Connect", tabClients: "Clients", tabSettings: "Settings",
+      statCalls: "Tool calls", statRunning: "Running", statRunningSub: "Executing or awaiting approval", statClients: "Authorized clients", statPolicy: "Approval policy",
+      recentActivity: "Recent activity", filterAll: "All", filterShell: "Shell", filterErr: "Failed / Denied",
+      colTime: "Time", colClient: "Client", colTool: "Tool", colSummary: "Summary", colDuration: "Duration", colStatus: "Status",
+      colName: "Name", colRedirectHost: "Redirect host", colApproved: "Approved", colLastUsed: "Last used", colGrants: "Temp grants",
+      clickToExpand: "Click a row to expand output.", authorizedClients: "Authorized clients",
+      clientsHint: "When adding a custom MCP app in Gemini / ChatGPT / Claude, paste the public URL above and leave auth credentials empty. Approve the connection prompt here. Revoking immediately invalidates the client's tokens.",
+      langTitle: "Language / 语言",
+      policyAuto: "Auto", policyAskWrites: "Ask on writes & shell", policyAskAll: "Ask every time",
+      policyHintAuto: "All calls run automatically; dangerous commands (recursive delete, force push, registry edits, etc.) still require approval.",
+      policyHintAskWrites: "read runs automatically; write, edit, and shell require approval (with an optional 30-minute grant). Dangerous commands always ask.",
+      policyHintAskAll: "Every tool call requires approval, including read. Most restrictive.",
+      passphraseTitle: "Fallback passphrase", show: "Show", hide: "Hide",
+      passphraseHint: "Use this passphrase on the OAuth page when you are away from your PC. One wrong attempt voids that request. Delete passphrase from config.json and restart to rotate it.",
+      toolsTitle: "Exposed MCP tools",
+      skillsTitle: "Skills", refresh: "Refresh", addSkillDir: "Add skill folder…",
+      skillsHint: "Enabled skills are listed in server instructions (name, description, SKILL.md path) so the model loads them on demand via read. Disabling a source hides all skills inside it; earlier sources win on name collisions.",
+      localMcpTitle: "Local MCP servers", reloadConfig: "Reload configs", addMcpFile: "Add config file…",
+      mcpHintHtml: `The model calls these servers from the shell using the <span class="mono">mcp</span> command (<span class="mono">mcp tools &lt;server&gt;</span>, <span class="mono">mcp call &lt;server&gt; &lt;tool&gt; key=value</span>) without bloating the remote tool list. Servers start on first use and stop after 15 minutes idle.`,
+      foldersTitle: "Allowed folders", addFolder: "Add folder…",
+      folderRule1: "· Disabled folders are hidden from the model and blocked for read/write/shell. Changes apply immediately without restarting.",
+      folderRule2: "· The first enabled read-write folder is the default working directory for relative paths and shell commands.",
+      folderRule3: "· Read-only folders allow reading files only. Shell commands run with your OS user privileges, so avoid exposing sensitive directories.",
+      mcpUrlTitle: "MCP endpoint URL", tunnelTitle: "Cloudflare Tunnel",
+      modeNone: "Disabled", modeQuick: "Quick Tunnel (temporary URL)", modeNamed: "Named Tunnel (fixed domain)",
+      publicHostname: "Public hostname", tokenPh: "Paste to set or replace; leave blank to keep current",
+      serviceUrlLabel: "Service URL for this hostname in Cloudflare:",
+      saveConnect: "Save & Connect", reconnect: "Reconnect", disconnect: "Disconnect", clearToken: "Clear Token",
+      cfOutput: "cloudflared output", healthTitle: "Health check", check: "Check", checking: "Checking…",
+      notChecked: "Not checked yet.", healthNote: "Public checks run from this PC (through your local proxy/TUN); remote clients connect from their own networks.",
+      namedGuideTitle: "Named Tunnel setup guide",
+      namedGuideHtml: `<li>Release packages already bundle cloudflared. When running from source, install it with: <span class="mono">winget install --id Cloudflare.cloudflared</span></li>
+        <li>Open Cloudflare Zero Trust → Networks → Tunnels, create or open a tunnel, choose the Windows connector, copy the token starting with <span class="mono">eyJ</span>, and paste it into Tunnel Token above.</li>
+        <li>Under Published application routes, add your hostname (e.g. agent.yourdomain.com), set Service type to HTTP, and paste the Service URL shown above.</li>
+        <li>Enter the public hostname here, click “Save &amp; Connect”, wait for Connected, then click “Check”.</li>
+        <li>Disable Bot Fight Mode, WAF challenges, and Cloudflare Access for this hostname so remote clients like Gemini are not blocked.</li>`,
+      modeHintNone: "No tunnel started (localhost only). Web agents like Gemini, ChatGPT, and Claude require a public HTTPS URL.",
+      modeHintQuick: "No Cloudflare account required. Assigns a temporary xxx.trycloudflare.com URL that changes on every restart. Great for quick tests.",
+      modeHintNamed: "Uses your own Cloudflare domain with a permanent URL. Requires a Cloudflare account, domain, and Tunnel Token.",
+      saveToApply: " Click “Save & Connect” to apply.",
+      tunnelDisabled: "Tunnel disabled", noTunnel: "No tunnel", tunnelPrefix: "Tunnel: ",
+      tStopped: "Stopped", tStarting: "Connecting…", tConnected: "Connected", tError: "Error",
+      edges: (n) => ` · ${n} edge conn${n === 1 ? "" : "s"}`,
+      tokenSaved: (h) => `Saved ${h}`, tokenUnset: "Not set",
+      cfBin: (v, p) => `cloudflared: ${v || "not found"} (${p})`, noOutput: "(no output)",
+      cUrlLocal: "Localhost URL only — remote clients cannot reach it. Choose a tunnel mode below.",
+      cUrlReady: "Paste this URL when adding a custom MCP app in Gemini / ChatGPT / Claude. Leave auth empty and approve locally. No secrets are in this URL.",
+      cUrlWait: "Remote clients can connect once the tunnel is connected.",
+      errCount: (e, d) => `Errors ${e} · Denied ${d}`, uptime: (m) => `Uptime ${m} min`, none: "None",
+      defaultPill: "Default", missingDir: "Folder missing", rw: "Read/Write", ro: "Read-only", disabled: "Disabled",
+      makeDefault: "Set default", remove: "Remove", clickDisable: "Click to disable", clickEnable: "Click to enable",
+      noFolders: "No folders yet. Click “Add folder…” to allow a local directory.",
+      workspacePill: "Workspace", skillsCount: (a, t) => `Active ${a} / ${t} total`,
+      skillsSrcMeta: (t, a) => `${t} skills, ${a} active`, expand: "Expand", collapse: "Collapse",
+      shadowedSkill: "Shadowed by earlier skill", noDesc: "(no description)", noSkills: "No skills", noSkillSources: "No skill sources",
+      mcpCount: (a, r) => `${a} active · ${r} running`, missingFile: "File not found",
+      serversCount: (n) => `${n} server${n === 1 ? "" : "s"}`,
+      mStopped: "Stopped", mStarting: "Starting…", mRunning: "Running", mError: "Error",
+      shadowedServer: "Shadowed by earlier server", toolsCount: (n) => `${n} tools`,
+      showTools: "View tools", hideTools: "Hide tools", start: "Start", starting: "Starting…", stop: "Stop", restart: "Restart",
+      noMcpSources: "No MCP config files. Click “Add config file…” to add a JSON file with mcpServers.",
+      healthPassed: "All checks passed", healthIssues: "Issues found",
+      authReqTitle: (c) => `${c} wants to connect to this PC`, authReqPill: (id) => `Auth ${id}`,
+      authReqMeta: (h, ip, a) => `Redirect host: ${h} · IP: ${ip} · ${a}`,
+      authReqDesc: "Verify the request ID matches your browser page. Allowing grants access subject to your approval policy.",
+      allow: "Allow", deny: "Deny",
+      apprTitle: (c, tool) => `${c} wants to run ${tool}`, cwdLabel: "Working directory: ",
+      autoDeny: (s) => `Auto-deny in ${s}s`, grant30m: "Allow similar for 30 min", allowOnce: "Allow once",
+      stRunning: "Running", stOk: "OK", stError: "Error", stDenied: "Denied",
+      returnedImage: "(returned image)", noTextOutput: "(no text output)", noRecords: "No activity yet", noCalls: "No calls yet",
+      noClients: "No authorized clients yet", revoke: "Revoke",
+      catWrite: "write", catShell: "shell", catRead: "read", untilTime: (t) => `until ${t}`,
+      justNow: "just now", minsAgo: (m) => `${m}m ago`, hrsAgo: (h) => `${h}h ago`, daysAgo: (d) => `${d}d ago`,
+      pendingTitle: (n) => `(${n}) Pending · pi-mcp-bridge`,
+      badKey: "Invalid panel key. Open the panel URL printed by pi-mcp-bridge.",
+      reqFailed: (s) => `Request failed: ${s}`,
+      promptFolder: "Enter the full folder path to allow (native folder picker is available in the desktop app)",
+      promptFile: "Enter the full path to an MCP config JSON file",
+      pickSkillTitle: "Select a skill folder (each subfolder contains SKILL.md)",
+      fileFilter: "MCP Config (*.json)|*.json|All Files|*.*",
+      confirmRemove: (p) => `Remove ${p} from the list? (Files on disk will not be deleted.)`,
+      confirmRevoke: "Revoking immediately invalidates this client's tokens. Continue?",
+      confirmClearToken: "Clear the saved Tunnel Token? Named Tunnel will disconnect.",
+      toastSaved: "Saved, connecting…", toastReconnecting: "Reconnecting…",
+      notifTitle: "pi-mcp-bridge: action required", notifBody: "A remote agent is waiting for your approval.",
+    },
+    zh: {
+      connecting: "连接中…", disconnected: "未连接", running: "运行中", paused: "已暂停 · 拒绝所有远程调用",
+      copyUrl: "复制地址", copy: "复制", copied: "已复制",
+      pauseAccess: "暂停远程访问", resumeAccess: "恢复远程访问",
+      tabOverview: "概览", tabActivity: "活动", tabFolders: "目录", tabExt: "Skill 与 MCP", tabConnect: "连接", tabClients: "客户端", tabSettings: "设置",
+      statCalls: "工具调用", statRunning: "运行中", statRunningSub: "正在执行或等待审批", statClients: "已授权客户端", statPolicy: "审批策略",
+      recentActivity: "最近活动", filterAll: "全部", filterShell: "命令", filterErr: "失败 / 拒绝",
+      colTime: "时间", colClient: "客户端", colTool: "工具", colSummary: "摘要", colDuration: "耗时", colStatus: "状态",
+      colName: "名称", colRedirectHost: "回调域", colApproved: "授权时间", colLastUsed: "最后使用", colGrants: "临时放行",
+      clickToExpand: "点击一行展开输出。", authorizedClients: "已授权客户端",
+      clientsHint: "在 Gemini / ChatGPT / Claude 中添加自定义 MCP 应用时填写上方的公网地址，认证信息留空。连接时这里会弹出授权请求，核对请求编号后允许即可。吊销后该客户端的令牌立即失效。",
+      langTitle: "Language / 语言",
+      policyAuto: "全部自动", policyAskWrites: "写入和命令需确认", policyAskAll: "每次确认",
+      policyHintAuto: "所有调用自动执行；危险命令（删除、强推、改注册表等）仍会询问。",
+      policyHintAskWrites: "read 自动执行；write、edit 和命令需要确认，可选“30 分钟内放行”该客户端的同类操作。危险命令每次都询问。",
+      policyHintAskAll: "每次调用都需要确认，包括 read。最安全，远程 Agent 会频繁等待。",
+      passphraseTitle: "授权口令", show: "显示", hide: "隐藏",
+      passphraseHint: "不在电脑前时，可以在授权页输入此口令完成授权。输错一次该授权请求即作废。要更换口令，删除配置文件中的 passphrase 后重启。",
+      toolsTitle: "工具",
+      skillsTitle: "Skill", refresh: "刷新", addSkillDir: "添加 Skill 目录…",
+      skillsHint: "启用的 Skill 会写进服务器说明（名称、一句话描述、SKILL.md 路径），模型需要时用 read 读取全文。关闭来源会同时关闭其中所有 Skill；同名 Skill 以排在前面的为准。",
+      localMcpTitle: "本机 MCP", reloadConfig: "重新读取配置", addMcpFile: "添加配置文件…",
+      mcpHintHtml: `模型在命令行里用 <span class="mono">mcp</span> 命令调用这些服务器（<span class="mono">mcp tools &lt;服务器&gt;</span>、<span class="mono">mcp call &lt;服务器&gt; &lt;工具&gt; key=value</span>），不会占用远程工具列表。服务器第一次被调用时启动，空闲 15 分钟后自动停止。`,
+      foldersTitle: "模型可访问的目录", addFolder: "添加目录…",
+      folderRule1: "· 关闭的目录对模型不可见：不出现在服务器说明里，读写和命令都会被拒绝。改动立即生效，不需要重启或重新连接。",
+      folderRule2: "· 第一个启用的读写目录是默认工作目录：模型给出的相对路径、命令的默认工作目录都从这里算起。",
+      folderRule3: "· 只读目录可以读文件，但不能写入，也不能作为命令的工作目录。命令本身不受目录限制，所以真正要保护的目录请不要开放。",
+      mcpUrlTitle: "MCP 地址", tunnelTitle: "隧道",
+      modeNone: "不使用", modeQuick: "Quick Tunnel（临时地址）", modeNamed: "Named Tunnel（固定域名）",
+      publicHostname: "公网主机名", tokenPh: "粘贴以设置或更换；留空则保留当前 token",
+      serviceUrlLabel: "Cloudflare 里这个主机名的 Service URL：",
+      saveConnect: "保存并连接", reconnect: "重新连接", disconnect: "断开", clearToken: "清除 Token",
+      cfOutput: "cloudflared 输出", healthTitle: "健康检查", check: "检查", checking: "检查中…",
+      notChecked: "还没有检查过。", healthNote: "公网检查从这台电脑发出（会经过本机的代理或 TUN），远程客户端走的是它们自己的网络，结果可能不同。",
+      namedGuideTitle: "Named Tunnel 配置步骤",
+      namedGuideHtml: `<li>Release 便携版/安装包已内置 cloudflared；若从源码运行，请先安装：<span class="mono">winget install --id Cloudflare.cloudflared</span></li>
+        <li>打开 Cloudflare 后台 → Zero Trust → Networks → Tunnels，新建或打开一条隧道，选择 Windows 连接器，复制安装命令里 <span class="mono">eyJ</span> 开头的那串 token，粘贴到上面的 Tunnel Token。</li>
+        <li>在这条隧道的 Published application routes 里添加主机名（例如 agent.你的域名），Service 选 HTTP，URL 填上面显示的 Service URL。</li>
+        <li>回到这里填写公网主机名，点“保存并连接”，状态变成“已连接”后点“检查”。</li>
+        <li>为这个主机名关闭 Bot Fight Mode、WAF 质询和 Cloudflare Access，否则 Gemini 等远程客户端会被拦截。</li>`,
+      modeHintNone: "不启动隧道，只能在本机访问。Gemini、ChatGPT 等网页端需要公网地址。",
+      modeHintQuick: "无需 Cloudflare 账号，地址形如 xxx.trycloudflare.com，每次重启都会变，需要在客户端里重新添加。适合临时测试。",
+      modeHintNamed: "使用你在 Cloudflare 托管的域名，地址固定，重启后不用重新配置客户端。需要 Cloudflare 账号、域名和 Tunnel Token。",
+      saveToApply: " 点“保存并连接”生效。",
+      tunnelDisabled: "未启用隧道", noTunnel: "无隧道", tunnelPrefix: "隧道",
+      tStopped: "未连接", tStarting: "连接中…", tConnected: "已连接", tError: "出错",
+      edges: (n) => ` · ${n} 条边缘连接`,
+      tokenSaved: (h) => `已保存 ${h}`, tokenUnset: "未设置",
+      cfBin: (v, p) => `cloudflared：${v || "未找到"}（${p}）`, noOutput: "（无输出）",
+      cUrlLocal: "现在只是本机地址，远程客户端无法访问。下面选择一种隧道。",
+      cUrlReady: "在 Gemini / ChatGPT / Claude 里添加自定义 MCP 应用时粘贴这个地址，认证信息留空，连接时在这里点“允许”。地址里没有密钥。",
+      cUrlWait: "隧道连上后，远程客户端才能用这个地址访问。",
+      errCount: (e, d) => `失败 ${e} · 拒绝 ${d}`, uptime: (m) => `已运行 ${m} 分钟`, none: "无",
+      defaultPill: "默认", missingDir: "目录不存在", rw: "读写", ro: "只读", disabled: "已关闭",
+      makeDefault: "设为默认", remove: "移除", clickDisable: "点击关闭", clickEnable: "点击启用",
+      noFolders: "还没有目录。点“添加目录…”选择一个本地文件夹。",
+      workspacePill: "工作区", skillsCount: (a, t) => `可见 ${a} / 共 ${t}`,
+      skillsSrcMeta: (t, a) => `${t} 个 Skill，可见 ${a} 个`, expand: "展开", collapse: "收起",
+      shadowedSkill: "被同名 Skill 覆盖", noDesc: "（无描述）", noSkills: "没有 Skill", noSkillSources: "没有 Skill 来源",
+      mcpCount: (a, r) => `可用 ${a} 个服务器 · 运行中 ${r}`, missingFile: "文件不存在",
+      serversCount: (n) => `${n} 个服务器`,
+      mStopped: "未启动", mStarting: "启动中", mRunning: "运行中", mError: "出错",
+      shadowedServer: "被同名服务器覆盖", toolsCount: (n) => `${n} 个工具`,
+      showTools: "查看工具", hideTools: "收起工具", start: "启动", starting: "启动中…", stop: "停止", restart: "重启",
+      noMcpSources: "没有 MCP 配置文件。点“添加配置文件…”选择一个含 mcpServers 的 JSON 文件。",
+      healthPassed: "全部通过", healthIssues: "有问题",
+      authReqTitle: (c) => `${c} 请求连接这台电脑`, authReqPill: (id) => `授权请求 ${id}`,
+      authReqMeta: (h, ip, a) => `回调域：${h} · 来源 IP：${ip} · ${a}`,
+      authReqDesc: "请核对授权页上显示的请求编号是否一致。允许后，该客户端可以按审批策略读写文件和执行命令。",
+      allow: "允许", deny: "拒绝",
+      apprTitle: (c, tool) => `${c} 请求执行 ${tool}`, cwdLabel: "工作目录：",
+      autoDeny: (s) => `${s} 秒后自动拒绝`, grant30m: "30 分钟内放行同类操作", allowOnce: "允许一次",
+      stRunning: "运行中", stOk: "成功", stError: "失败", stDenied: "已拒绝",
+      returnedImage: "（返回了图片）", noTextOutput: "（无文本输出）", noRecords: "还没有记录", noCalls: "还没有调用",
+      noClients: "还没有授权的客户端", revoke: "吊销",
+      catWrite: "写入", catShell: "命令", catRead: "读取", untilTime: (t) => `至 ${t}`,
+      justNow: "刚刚", minsAgo: (m) => `${m} 分钟前`, hrsAgo: (h) => `${h} 小时前`, daysAgo: (d) => `${d} 天前`,
+      pendingTitle: (n) => `(${n}) 待处理 · pi-mcp-bridge`,
+      badKey: "面板密钥无效。请使用 pi-mcp-bridge 启动时打印的面板地址打开。",
+      reqFailed: (s) => `请求失败：${s}`,
+      promptFolder: "输入要添加的文件夹完整路径（在 pi-mcp-bridge 桌面程序里可以直接选择）",
+      promptFile: "输入 MCP 配置文件（JSON）的完整路径",
+      pickSkillTitle: "选择 Skill 目录（其中每个子文件夹包含 SKILL.md）",
+      fileFilter: "MCP 配置 (*.json)|*.json|所有文件|*.*",
+      confirmRemove: (p) => `从列表中移除 ${p}？（不会删除文件）`,
+      confirmRevoke: "吊销后该客户端的令牌立即失效。确定吗？",
+      confirmClearToken: "清除保存的 Tunnel Token？Named Tunnel 会断开。",
+      toastSaved: "已保存，正在连接…", toastReconnecting: "正在重新连接…",
+      notifTitle: "pi-mcp-bridge 有待处理的请求", notifBody: "远程 Agent 正在等待你的确认。",
+    },
+  };
+
+  let lang = "en";
+  const T = (k, ...a) => {
+    const v = I18N[lang][k];
+    return typeof v === "function" ? v(...a) : v;
+  };
+  function applyStaticI18n() {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = T(el.dataset.i18n); });
+    document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = T(el.dataset.i18nPh); });
+    $("mcpHint").innerHTML = T("mcpHintHtml");
+    $("namedGuide").innerHTML = T("namedGuideHtml");
+    $("langBtn").textContent = lang === "zh" ? "EN" : "中文";
+    document.querySelectorAll("#langSeg button").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+  }
+
+  const time = (t) => new Date(t).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-US", { hour12: false });
+  const ago = (t) => {
+    if (!t) return "—";
+    const s = Math.round((Date.now() - t) / 1000);
+    return s < 60 ? T("justNow") : s < 3600 ? T("minsAgo", Math.round(s / 60)) : s < 86400 ? T("hrsAgo", Math.round(s / 3600)) : T("daysAgo", Math.round(s / 86400));
+  };
+  const dur = (ms) => ms == null ? "—" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  const categoryOf = (tool) => tool === "read" ? "read" : (tool === "write" || tool === "edit") ? "write" : "shell";
+  let state = null, filter = "all", open = new Set(), showPass = false;
+
+  async function api(path, body) {
+    const res = await fetch(path, { method: body ? "POST" : "GET", headers: { "x-pb-key": key, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    if (res.status === 401) throw new Error(T("badKey"));
+    if (!res.ok) {
+      let detail = "";
+      try { detail = (await res.json()).error || ""; } catch {}
+      throw new Error(detail || T("reqFailed", res.status));
+    }
+    return res.json();
+  }
+
+  const host = window.chrome && window.chrome.webview;
+  const hostWaiters = new Map();
+  if (host) {
+    host.addEventListener("message", (e) => {
+      const msg = e.data || {};
+      if (msg.type === "pickFolderResult" && hostWaiters.has(msg.id)) { hostWaiters.get(msg.id)(msg.path || ""); hostWaiters.delete(msg.id); }
+      if (msg.type === "refresh") refresh();
+    });
+  }
+  function pickFolder(title) {
+    if (!host) return Promise.resolve((prompt(T("promptFolder")) || "").trim());
+    const id = Math.random().toString(36).slice(2);
+    return new Promise((resolve) => { hostWaiters.set(id, resolve); host.postMessage({ type: "pickFolder", id, title }); });
+  }
+  function pickFile() {
+    if (!host) return Promise.resolve((prompt(T("promptFile")) || "").trim());
+    const id = Math.random().toString(36).slice(2);
+    return new Promise((resolve) => { hostWaiters.set(id, resolve); host.postMessage({ type: "pickFile", id, filter: T("fileFilter") }); });
+  }
+  function showError(e) { $("err").style.display = e ? "block" : "none"; $("err").textContent = e ? String(e.message || e) : ""; }
+
+  async function refresh() {
+    try {
+      state = await api("/api/state");
+      if (state.status.language === "zh" || state.status.language === "en") lang = state.status.language;
+      showError(null);
+      render();
+    } catch (e) {
+      showError(e);
+      $("dot").className = "dot off";
+      $("statusText").textContent = T("disconnected");
+    }
+  }
+
+  function render() {
+    applyStaticI18n();
+    const s = state.status;
+    $("dot").className = "dot" + (s.paused ? " paused" : "");
+    $("statusText").textContent = s.paused ? T("paused") : T("running");
+    $("statusText").className = "pill " + (s.paused ? "warn" : "ok");
+    $("pauseBtn").textContent = s.paused ? T("resumeAccess") : T("pauseAccess");
+    $("publicUrl").textContent = s.publicUrl;
+    $("sCalls").textContent = s.stats.calls;
+    $("sErr").textContent = T("errCount", s.stats.errors, s.stats.denied);
+    $("sRunning").textContent = state.activities.filter((a) => a.status === "running").length;
+    $("sClients").textContent = state.clients.length;
+    $("sClientNames").textContent = state.clients.map((c) => c.name).join(" · ") || T("none");
+    const policyMap = { auto: T("policyAuto"), "ask-writes": T("policyAskWrites"), "ask-all": T("policyAskAll") };
+    const policyHintMap = { auto: T("policyHintAuto"), "ask-writes": T("policyHintAskWrites"), "ask-all": T("policyHintAskAll") };
+    $("sPolicy").textContent = policyMap[s.policy];
+    $("sUptime").textContent = T("uptime", Math.round(s.uptimeSeconds / 60));
+    document.querySelectorAll("#policySeg button").forEach((b) => b.classList.toggle("on", b.dataset.p === s.policy));
+    $("policyHint").textContent = policyHintMap[s.policy];
+    $("pass").textContent = showPass ? state.passphrase : "••••••••";
+    $("showPass").textContent = showPass ? T("hide") : T("show");
+    $("folders").innerHTML = s.folders.map((f) => `<div class="item">
+      <button class="toggle ${f.enabled ? "on" : ""}" data-folder="${esc(f.path)}" data-act="toggle" title="${f.enabled ? T("clickDisable") : T("clickEnable")}"></button>
+      <div class="grow"><div class="mono" style="${f.enabled ? "" : "opacity:.5"}">${esc(f.path)}</div>
+        <div class="sub">${f.isDefault ? `<span class="pill ok">${T("defaultPill")}</span> ` : ""}${f.exists ? "" : `<span class="pill bad">${T("missingDir")}</span> `}${f.enabled ? (f.access === "rw" ? T("rw") : T("ro")) : T("disabled")}</div></div>
+      <div class="seg"><button class="${f.access === "rw" ? "on" : ""}" data-folder="${esc(f.path)}" data-act="rw">${T("rw")}</button><button class="${f.access === "ro" ? "on" : ""}" data-folder="${esc(f.path)}" data-act="ro">${T("ro")}</button></div>
+      ${f.isDefault ? "" : `<button class="small" data-folder="${esc(f.path)}" data-act="default">${T("makeDefault")}</button>`}
+      <button class="small danger" data-folder="${esc(f.path)}" data-act="remove">${T("remove")}</button></div>`).join("") || `<div class="empty">${T("noFolders")}</div>`;
+    $("tools").textContent = s.tools.join(", ");
+    renderAlerts(); renderActivities(); renderClients(); renderTunnel(); renderHealth(); renderExt();
+    const pending = state.approvals.length + state.authRequests.length;
+    document.title = pending ? T("pendingTitle", pending) : "pi-mcp-bridge";
+  }
+
+  let modeDraft = null, hostDirty = false;
+  function renderTunnel() {
+    const t = state.tunnel, mode = modeDraft || t.mode;
+    const tunnelText = { stopped: [T("tStopped"), ""], starting: [T("tStarting"), "warn"], connected: [T("tConnected"), "ok"], error: [T("tError"), "bad"] };
+    const modeHint = { none: T("modeHintNone"), quick: T("modeHintQuick"), named: T("modeHintNamed") };
+    const [label, cls] = t.mode === "none" ? [T("modeNone"), ""] : tunnelText[t.status];
+    $("tStatus").textContent = t.mode === "none" ? T("tunnelDisabled") : `${label}${t.status === "connected" && t.connections ? T("edges", t.connections) : ""}`;
+    $("tStatus").className = "pill " + cls;
+    $("tunnelPill").textContent = t.mode === "none" ? T("noTunnel") : `${T("tunnelPrefix")}${label}`;
+    $("tunnelPill").className = "pill " + cls;
+    document.querySelectorAll("#tMode button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+    $("tModeHint").textContent = modeHint[mode] + (modeDraft && modeDraft !== t.mode ? T("saveToApply") : "");
+    $("tNamed").style.display = mode === "named" ? "" : "none";
+    if (!hostDirty && document.activeElement !== $("tHost")) $("tHost").value = t.hostname || "";
+    $("tTokenState").innerHTML = t.tokenSet ? `<span class="pill ok">${esc(T("tokenSaved", t.tokenHint))}</span>` : `<span class="pill warn">${T("tokenUnset")}</span>`;
+    $("tService").textContent = `http://127.0.0.1:${t.servicePort}`;
+    $("tClearToken").style.display = t.tokenSet ? "" : "none";
+    $("tRestart").style.display = t.mode === "none" ? "none" : "";
+    $("tStop").style.display = t.mode === "none" || t.status === "stopped" ? "none" : "";
+    $("tError").style.display = t.status === "error" && t.error ? "" : "none";
+    $("tError").textContent = t.error || "";
+    $("tBin").textContent = T("cfBin", t.cloudflared.version, t.cloudflared.path);
+    $("tLog").textContent = (t.log || []).join("\n") || T("noOutput");
+    $("cUrl").textContent = state.status.publicUrl;
+    $("cUrlHint").textContent = t.mode === "none" ? T("cUrlLocal") : t.status === "connected" ? T("cUrlReady") : T("cUrlWait");
+  }
+
+  const srcOpen = new Set(), srvOpen = new Set();
+  function renderExt() {
+    const sk = state.skills, mc = state.mcp;
+    const allSkills = sk.sources.flatMap((s) => s.skills);
+    $("skCount").textContent = T("skillsCount", allSkills.filter((k) => k.active).length, allSkills.length);
+    $("skSources").innerHTML = sk.sources.map((src) => {
+      const id = "sk:" + src.path, isOpen = srcOpen.has(id);
+      const active = src.skills.filter((k) => k.active).length;
+      const label = src.kind === "workspace" ? `<span class="pill">${T("workspacePill")}</span> ` : "";
+      const head = `<div class="item"><button class="toggle ${src.enabled ? "on" : ""}" data-ext="sk-source" data-path="${esc(src.path)}" data-on="${src.enabled ? 0 : 1}"></button>
+        <div class="grow" style="cursor:pointer" data-ext="sk-open" data-id="${esc(id)}"><div class="mono" style="${src.enabled ? "" : "opacity:.5"}">${label}${esc(src.path)}</div>
+        <div class="sub">${src.dirs.length ? T("skillsSrcMeta", src.skills.length, active) : `<span class="pill bad">${T("missingDir")}</span>`} · ${isOpen ? T("collapse") : T("expand")}</div></div>
+        ${src.kind === "user" ? `<button class="small danger" data-ext="sk-remove" data-path="${esc(src.path)}">${T("remove")}</button>` : ""}</div>`;
+      if (!isOpen) return head;
+      const rows = src.skills.map((k) => `<div class="item" style="padding-left:44px"><button class="toggle ${k.enabled ? "on" : ""}" data-ext="sk-skill" data-name="${esc(k.name)}" data-on="${k.enabled ? 0 : 1}"></button>
+        <div class="grow"><div class="mono" style="${k.active ? "" : "opacity:.5"}">${esc(k.name)} ${k.shadowedBy ? `<span class="pill warn">${T("shadowedSkill")}</span>` : ""}</div><div class="sub">${esc(k.description).slice(0, 200) || T("noDesc")}</div></div></div>`).join("");
+      return head + (rows || `<div class="empty" style="padding-left:44px">${T("noSkills")}</div>`);
+    }).join("") || `<div class="empty">${T("noSkillSources")}</div>`;
+
+    const mcpStatus = { stopped: [T("mStopped"), ""], starting: [T("mStarting"), "warn"], running: [T("mRunning"), "ok"], error: [T("mError"), "bad"] };
+    const active = mc.servers.filter((s) => s.active);
+    $("mcCount").textContent = T("mcpCount", active.length, active.filter((s) => s.status === "running").length);
+    $("mcSources").innerHTML = mc.sources.map((src) => {
+      const servers = mc.servers.filter((s) => s.source === src.path);
+      const head = `<div class="item"><button class="toggle ${src.enabled ? "on" : ""}" data-ext="mc-source" data-path="${esc(src.path)}" data-on="${src.enabled ? 0 : 1}"></button>
+        <div class="grow"><div class="mono" style="${src.enabled ? "" : "opacity:.5"}">${esc(src.path)}</div>
+        <div class="sub">${!src.exists ? `<span class="pill bad">${T("missingFile")}</span>` : src.error ? `<span class="pill bad">${esc(src.error)}</span>` : T("serversCount", servers.length)}</div></div>
+        <button class="small danger" data-ext="mc-remove" data-path="${esc(src.path)}">${T("remove")}</button></div>`;
+      const rows = servers.map((s) => {
+        const [label, cls] = mcpStatus[s.status];
+        const isOpen = srvOpen.has(s.name + "@" + s.source);
+        const actions = !s.active || s.kind !== "stdio" ? "" : s.status === "running"
+          ? `<button class="small" data-ext="mc-restart" data-name="${esc(s.name)}">${T("restart")}</button><button class="small" data-ext="mc-stop" data-name="${esc(s.name)}">${T("stop")}</button>`
+          : `<button class="small" data-ext="mc-start" data-name="${esc(s.name)}">${s.status === "starting" ? T("starting") : T("start")}</button>`;
+        let html = `<div class="item" style="padding-left:44px"><button class="toggle ${s.enabled ? "on" : ""}" data-ext="mc-server" data-name="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}"></button>
+          <div class="grow"><div><span class="mono" style="${s.active ? "" : "opacity:.5"}">${esc(s.name)}</span> ${s.active ? `<span class="pill ${cls}">${label}</span>` : ""} ${s.shadowedBy ? `<span class="pill warn">${T("shadowedServer")}</span>` : ""} ${s.toolCount ? `<span class="sub">${T("toolsCount", s.toolCount)}</span>` : ""}</div>
+          <div class="sub mono">${esc(s.command)}</div>${s.error ? `<div class="sub" style="color:var(--bad);white-space:pre-wrap">${esc(s.error).slice(0, 600)}</div>` : ""}</div>
+          ${s.tools.length ? `<button class="small" data-ext="mc-tools" data-id="${esc(s.name + "@" + s.source)}">${isOpen ? T("hideTools") : T("showTools")}</button>` : ""}${actions}</div>`;
+        if (isOpen) html += `<div style="padding:0 0 8px 88px">${s.tools.map((t) => `<div class="sub"><span class="mono">${esc(t.name)}</span> ${esc(t.description)}</div>`).join("")}</div>`;
+        return html;
+      }).join("");
+      return head + rows;
+    }).join("") || `<div class="empty">${T("noMcpSources")}</div>`;
+  }
+
+  async function onExt(t) {
+    const a = t.dataset.ext, on = t.dataset.on === "1";
+    if (a === "sk-open") { srcOpen.has(t.dataset.id) ? srcOpen.delete(t.dataset.id) : srcOpen.add(t.dataset.id); renderExt(); return; }
+    if (a === "mc-tools") { srvOpen.has(t.dataset.id) ? srvOpen.delete(t.dataset.id) : srvOpen.add(t.dataset.id); renderExt(); return; }
+    if (a === "sk-add") { const dir = await pickFolder(T("pickSkillTitle")); if (!dir) return; await api("/api/skills", { action: "add-source", path: dir }); }
+    else if (a === "sk-refresh") await api("/api/skills", { action: "refresh" });
+    else if (a === "sk-source") {
+      const src = state.skills.sources.find((s) => s.path === t.dataset.path);
+      await api("/api/skills", src && src.kind === "workspace" ? { action: "workspace", enabled: on } : { action: "source", path: t.dataset.path, enabled: on });
+    }
+    else if (a === "sk-remove") { if (!confirm(T("confirmRemove", t.dataset.path))) return; await api("/api/skills", { action: "remove-source", path: t.dataset.path }); }
+    else if (a === "sk-skill") await api("/api/skills", { action: "skill", name: t.dataset.name, enabled: on });
+    else if (a === "mc-add") { const file = await pickFile(); if (!file) return; await api("/api/mcp", { action: "add-source", path: file }); }
+    else if (a === "mc-refresh") await api("/api/mcp", { action: "refresh" });
+    else if (a === "mc-source") await api("/api/mcp", { action: "source", path: t.dataset.path, enabled: on });
+    else if (a === "mc-remove") { if (!confirm(T("confirmRemove", t.dataset.path))) return; await api("/api/mcp", { action: "remove-source", path: t.dataset.path }); }
+    else if (a === "mc-server") await api("/api/mcp", { action: "server", name: t.dataset.name, enabled: on });
+    else if (a === "mc-start" || a === "mc-restart") { t.disabled = true; t.textContent = T("starting"); try { await api("/api/mcp", { action: a.slice(3), name: t.dataset.name }); } finally { t.disabled = false; } }
+    else if (a === "mc-stop") await api("/api/mcp", { action: "stop", name: t.dataset.name });
+    await refresh();
+  }
+
+  function renderHealth() {
+    const h = state.health;
+    if (!h) { $("hAt").textContent = ""; $("hItems").innerHTML = `<div class="empty">${T("notChecked")}</div>`; return; }
+    $("hAt").textContent = `${time(h.at)} · ${h.ok ? T("healthPassed") : T("healthIssues")}`;
+    $("hItems").innerHTML = h.items.map((i) => `<div class="hitem"><span class="hmark ${i.ok ? "ok" : "bad"}">${i.ok ? "✓" : "✗"}</span>
+      <div class="grow"><div><b>${esc(i.name)}</b> <span class="sub">${esc(i.detail)}${i.ms != null ? ` · ${i.ms} ms` : ""}</span></div>${i.hint ? `<div class="sub" style="color:var(--warn)">${esc(i.hint)}</div>` : ""}</div></div>`).join("");
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    toast(T("copied"));
+  }
+  let toastTimer;
+  function toast(msg) {
+    let el = $("toast");
+    if (!el) { el = document.createElement("div"); el.id = "toast"; el.className = "toast"; document.body.appendChild(el); }
+    el.textContent = msg; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+  }
+
+  function renderAlerts() {
+    const html = [];
+    for (const r of state.authRequests) {
+      html.push(`<div class="alert"><div class="row"><strong class="grow">${esc(T("authReqTitle", r.client))}</strong><span class="pill warn">${esc(T("authReqPill", r.id.slice(0, 8)))}</span></div>
+        <div class="sub">${esc(T("authReqMeta", r.redirectHost, r.ip, ago(r.createdAt)))}</div>
+        <div class="sub">${T("authReqDesc")}</div>
+        <div class="row" style="margin-top:8px"><button class="primary small" data-auth="${r.id}" data-d="approve">${T("allow")}</button><button class="small danger" data-auth="${r.id}" data-d="deny">${T("deny")}</button></div></div>`);
+    }
+    for (const a of state.approvals) {
+      const total = Date.parse(a.expiresAt) - Date.parse(a.ts);
+      const left = Math.max(0, Date.parse(a.expiresAt) - Date.now());
+      const what = a.command ? `<div class="cmd">${esc(a.command)}</div>${a.cwd ? `<div class="sub">${T("cwdLabel")}<span class="mono">${esc(a.cwd)}</span></div>` : ""}` : `<div class="cmd">${esc(a.summary)}</div>`;
+      html.push(`<div class="alert ${a.danger ? "danger" : ""}"><div class="row"><strong class="grow">${esc(T("apprTitle", a.client, a.tool))}</strong>${a.danger ? `<span class="pill bad">${esc(a.danger)}</span>` : ""}</div>
+        ${what}<div class="timer"><div style="width:${(left / total) * 100}%"></div></div>
+        <div class="row"><span class="sub grow">${T("autoDeny", Math.ceil(left / 1000))}</span>
+        <button class="small danger" data-appr="${a.id}" data-d="deny">${T("deny")}</button>
+        ${a.danger ? "" : `<button class="small" data-appr="${a.id}" data-d="grant">${T("grant30m")}</button>`}
+        <button class="small primary" data-appr="${a.id}" data-d="once">${T("allowOnce")}</button></div></div>`);
+    }
+    $("alerts").innerHTML = html.join("");
+  }
+
+  function match(a) {
+    if (filter === "all") return true;
+    if (filter === "err") return a.status === "error" || a.status === "denied";
+    return categoryOf(a.tool) === filter;
+  }
+  function actRow(a, compact) {
+    const statusPill = { running: [T("stRunning"), "warn"], ok: [T("stOk"), "ok"], error: [T("stError"), "bad"], denied: [T("stDenied"), "warn"] };
+    const [label, cls] = statusPill[a.status];
+    if (compact) return `<tr><td class="sub">${time(a.ts)}</td><td class="mono">${esc(a.tool)}</td><td>${esc(a.summary)}</td><td><span class="pill ${cls}">${label}</span></td></tr>`;
+    const row = `<tr class="act" data-id="${a.id}"><td class="sub">${time(a.ts)}</td><td>${esc(a.client)}</td><td class="mono">${esc(a.tool)}</td><td class="mono">${esc(a.summary)}</td><td class="sub">${dur(a.ms)}</td><td><span class="pill ${cls}">${label}</span></td></tr>`;
+    return open.has(a.id) ? row + `<tr class="detail"><td colspan="6">${a.image ? `<div class="sub">${T("returnedImage")}</div>` : ""}<pre>${esc(a.output || T("noTextOutput"))}</pre></td></tr>` : row;
+  }
+  function renderActivities() {
+    $("acts").innerHTML = state.activities.filter(match).map((a) => actRow(a, false)).join("") || `<tr><td colspan="6" class="empty">${T("noRecords")}</td></tr>`;
+    $("recent").innerHTML = state.activities.slice(0, 6).map((a) => actRow(a, true)).join("") || `<tr><td class="empty">${T("noCalls")}</td></tr>`;
+  }
+  function renderClients() {
+    const catMap = { write: T("catWrite"), shell: T("catShell"), read: T("catRead") };
+    const grantText = (g) => g.map((x) => `${catMap[x.category] || x.category} ${T("untilTime", time(x.expiresAt))}`).join(", ") || "—";
+    $("clients").innerHTML = state.clients.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td class="sub">${esc(c.redirectHost)}</td><td class="sub">${ago(c.approvedAt)}</td><td class="sub">${ago(c.lastUsedAt)}</td><td class="sub">${grantText(c.grants)}</td><td><button class="small danger" data-revoke="${c.id}">${T("revoke")}</button></td></tr>`).join("")
+      || `<tr><td colspan="6" class="empty">${T("noClients")}</td></tr>`;
+  }
+
+  async function setLanguage(next) {
+    lang = next;
+    if (state) render();
+    else applyStaticI18n();
+    await api("/api/language", { language: next });
+    await refresh();
+  }
+
+  document.addEventListener("click", async (e) => {
+    const t = e.target.closest("button, tr.act, [data-ext]");
+    if (!t) return;
+    try {
+      if (t.dataset.ext) { await onExt(t); return; }
+      if (t.id === "langBtn") { await setLanguage(lang === "zh" ? "en" : "zh"); return; }
+      if (t.dataset.lang) { await setLanguage(t.dataset.lang); return; }
+      if (t.classList.contains("tab")) {
+        document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "p-" + t.dataset.tab));
+      } else if (t.dataset.f) {
+        filter = t.dataset.f; document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c === t)); renderActivities();
+      } else if (t.matches("tr.act")) {
+        const id = Number(t.dataset.id); open.has(id) ? open.delete(id) : open.add(id); renderActivities();
+      } else if (t.dataset.auth) {
+        await api(`/api/auth/${t.dataset.auth}`, { decision: t.dataset.d }); await refresh();
+      } else if (t.dataset.appr) {
+        await api(`/api/approvals/${t.dataset.appr}`, { decision: t.dataset.d }); await refresh();
+      } else if (t.dataset.revoke) {
+        if (confirm(T("confirmRevoke"))) { await api(`/api/clients/${t.dataset.revoke}/revoke`, {}); await refresh(); }
+      } else if (t.dataset.p) {
+        await api("/api/policy", { mode: t.dataset.p }); await refresh();
+      } else if (t.dataset.folder) {
+        const f = state.status.folders.find((x) => x.path === t.dataset.folder);
+        const act = t.dataset.act;
+        if (act === "toggle") await api("/api/folders", { action: "update", path: f.path, enabled: !f.enabled });
+        else if (act === "rw" || act === "ro") await api("/api/folders", { action: "update", path: f.path, access: act });
+        else if (act === "default") await api("/api/folders", { action: "default", path: f.path });
+        else if (act === "remove" && confirm(T("confirmRemove", f.path))) await api("/api/folders", { action: "remove", path: f.path });
+        await refresh();
+      } else if (t.id === "addFolder") {
+        const dir = await pickFolder();
+        if (dir) { await api("/api/folders", { action: "add", path: dir }); await refresh(); }
+      } else if (t.id === "pauseBtn") {
+        await api("/api/pause", { paused: !state.status.paused }); await refresh();
+      } else if (t.id === "showPass") {
+        showPass = !showPass; render();
+      } else if (t.dataset.copy) {
+        await copyText($(t.dataset.copy).textContent);
+      } else if (t.dataset.mode) {
+        modeDraft = t.dataset.mode; renderTunnel();
+      } else if (t.id === "tSave") {
+        t.disabled = true;
+        try {
+          const mode = modeDraft || state.tunnel.mode;
+          const body = { mode };
+          if (mode === "named") { body.hostname = $("tHost").value; if ($("tToken").value.trim()) body.token = $("tToken").value.trim(); }
+          await api("/api/tunnel", body);
+          $("tToken").value = ""; hostDirty = false; modeDraft = null; toast(T("toastSaved"));
+        } finally { t.disabled = false; }
+        await refresh();
+      } else if (t.id === "tRestart") {
+        await api("/api/tunnel/restart", {}); toast(T("toastReconnecting")); await refresh();
+      } else if (t.id === "tStop") {
+        await api("/api/tunnel/stop", {}); await refresh();
+      } else if (t.id === "tClearToken") {
+        if (confirm(T("confirmClearToken"))) { await api("/api/tunnel", { mode: state.tunnel.mode, clearToken: true }); await refresh(); }
+      } else if (t.id === "hRun") {
+        t.disabled = true; t.textContent = T("checking");
+        try { state.health = await api("/api/health", {}); renderHealth(); } finally { t.disabled = false; t.textContent = T("check"); }
+      }
+    } catch (err) { showError(err); }
+  });
+
+  let lastPending = 0;
+  function notify() {
+    const pending = state ? state.approvals.length + state.authRequests.length : 0;
+    if (!host && pending > lastPending && document.hidden && "Notification" in window && Notification.permission === "granted") {
+      new Notification(T("notifTitle"), { body: T("notifBody") });
+    }
+    lastPending = pending;
+  }
+  if (!host) document.addEventListener("click", () => { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); }, { once: true });
+
+  function connect() {
+    const es = new EventSource(`/api/events?k=${encodeURIComponent(key)}`);
+    let timer = null;
+    es.addEventListener("change", () => { clearTimeout(timer); timer = setTimeout(() => refresh().then(notify), 120); });
+    es.onerror = () => { $("dot").className = "dot off"; };
+    es.onopen = () => refresh();
+  }
+  applyStaticI18n();
+  setInterval(() => { if (state && state.approvals.length) renderAlerts(); }, 1000);
+  document.addEventListener("input", (e) => { if (e.target.id === "tHost") hostDirty = true; });
+  setInterval(refresh, 30000);
+  refresh(); connect();
+})();
+</script>
+</body>
+</html>
