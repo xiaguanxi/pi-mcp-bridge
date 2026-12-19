@@ -58,6 +58,7 @@
   .inp:focus { outline:none; border-color:var(--primary); }
   .hitem { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); } .hitem:last-child { border-bottom:none; }
   .hmark { width:18px; flex:none; font-weight:700; } .hmark.ok { color:var(--ok); } .hmark.bad { color:var(--bad); }
+  select.inp { width:auto; }
   .toast { position:fixed; right:16px; bottom:16px; background:var(--fg); color:var(--bg); padding:8px 14px; border-radius:8px; font-size:12px; opacity:0; transition:opacity .2s; pointer-events:none; }
   .toast.show { opacity:.92; }
   details > summary { cursor:pointer; }
@@ -125,6 +126,24 @@
 
   <section class="panel" id="p-clients">
     <div class="card">
+      <h3 data-i18n="tempLinksTitle">Temporary access links</h3>
+      <p class="sub" style="margin-top:0" data-i18n="tempLinksHint"></p>
+      <div class="row">
+        <input id="tlLabel" class="inp" style="width:220px" maxlength="60" data-i18n-ph="tlLabelPh" autocomplete="off">
+        <select id="tlTtl" class="inp"></select>
+        <input id="tlHours" class="inp" type="number" min="0.1" max="720" step="0.5" style="width:110px;display:none" data-i18n-ph="tlHoursPh">
+        <button class="primary" id="tlCreate" data-i18n="tlCreate">Create link</button>
+      </div>
+      <table style="margin-top:8px"><thead><tr>
+        <th data-i18n="colLink">Link</th>
+        <th style="width:84px" data-i18n="colStatus">Status</th>
+        <th style="width:150px" data-i18n="colExpires">Expires</th>
+        <th style="width:110px" data-i18n="colLastUsed">Last used</th>
+        <th style="width:60px" data-i18n="colUses">Uses</th>
+        <th style="width:300px"></th>
+      </tr></thead><tbody id="tempLinks"></tbody></table>
+    </div>
+    <div class="card">
       <h3 data-i18n="authorizedClients">Authorized clients</h3>
       <table><thead><tr>
         <th data-i18n="colName">Name</th>
@@ -149,11 +168,21 @@
     <div class="card">
       <h3 data-i18n="statPolicy">Approval policy</h3>
       <div class="seg" id="policySeg">
+        <button data-p="full" data-i18n="policyFull">Full access</button>
         <button data-p="auto" data-i18n="policyAuto">Auto</button>
         <button data-p="ask-writes" data-i18n="policyAskWrites">Ask on writes &amp; shell</button>
         <button data-p="ask-all" data-i18n="policyAskAll">Ask every time</button>
       </div>
       <p class="sub" id="policyHint"></p>
+    </div>
+    <div class="card">
+      <h3 data-i18n="copyPromptTitle">Copy prompt text</h3>
+      <p class="sub" style="margin-top:0" data-i18n="copyPromptHelp"></p>
+      <textarea id="cpText" class="inp" rows="3" spellcheck="false" maxlength="4000"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button class="small" id="cpSave" data-i18n="copyPromptSave">Save</button>
+        <button class="small" id="cpReset" data-i18n="copyPromptReset">Restore default</button>
+      </div>
     </div>
     <div class="card">
       <h3 data-i18n="passphraseTitle">Fallback passphrase</h3>
@@ -250,7 +279,24 @@
       clickToExpand: "Click a row to expand output.", authorizedClients: "Authorized clients",
       clientsHint: "When adding a custom MCP app in Gemini / ChatGPT / Claude, paste the public URL above and leave auth credentials empty. Approve the connection prompt here. Revoking immediately invalidates the client's tokens.",
       langTitle: "Language / 语言",
-      policyAuto: "Auto", policyAskWrites: "Ask on writes & shell", policyAskAll: "Ask every time",
+      policyFull: "Full access", policyAuto: "Auto", policyAskWrites: "Ask on writes & shell", policyAskAll: "Ask every time",
+      policyHintFull: "No approvals at all: every call runs immediately, including dangerous commands (recursive delete, force push, registry edits, etc.). Use it only when you trust every connected client and temporary link.",
+      confirmFull: "Full access lets remote agents run any command, including dangerous ones, without asking you. Continue?",
+      tempLinksTitle: "Temporary access links",
+      tempLinksHint: "Anyone who has a link can call this MCP without OAuth until it expires or you revoke it. Calls still follow the approval policy and the pause switch. Links are built from the current public URL; with Quick Tunnel the address changes after a restart.",
+      tlLabelPh: "Label (optional)", tlHoursPh: "Hours", tlCreate: "Create link", tlCustom: "Custom…",
+      ttlHours: (n) => `${n} hour${n === 1 ? "" : "s"}`, ttlDays: (n) => `${n} day${n === 1 ? "" : "s"}`,
+      colLink: "Link", colExpires: "Expires", colUses: "Uses",
+      tlActive: "Active", tlExpired: "Expired", tlRevoked: "Revoked",
+      tlSetExpiry: "Change expiry…", tlLeft: (s) => `${s} left`, spanDH: (d, h) => `${d}d ${h}h`, spanHM: (h, m) => `${h}h ${m}m`, spanM: (m) => `${m}m`,
+      noTempLinks: "No temporary links yet",
+      tlCopyPrompt: "Copy prompt", tlCopyPromptTitle: "Copy this link together with a connection prompt, ready to paste into a web agent",
+      copyPromptTitle: "Copy prompt text",
+      copyPromptHelp: "The “Copy prompt” button on a temporary link copies the link, a blank line, then this text. The link always comes from the row you click and cannot be edited here. Leave empty to use the default.",
+      copyPromptDefault: "Quickly connect to this MCP server (the URL above; Streamable HTTP, no authentication needed). Read its instructions to learn the usage rules, get familiar with the available tools, and get ready for the series of tasks that follow.",
+      copyPromptSave: "Save", copyPromptReset: "Restore default", copyPromptSaved: "Prompt text saved", copyPromptCleared: "Restored the default prompt text", promptCopied: "Link and prompt copied",
+      confirmRevokeLink: "Revoke this link? It stops working immediately.", confirmRemoveLink: "Remove this link from the list?",
+      tlCreated: "Link created and copied", tlBadHours: "Enter a number of hours between 0.1 and 720.", promptHours: "Validity in hours, counted from now (0.1 - 720)",
       policyHintAuto: "All calls run automatically; dangerous commands (recursive delete, force push, registry edits, etc.) still require approval.",
       policyHintAskWrites: "read runs automatically; write, edit, and shell require approval (with an optional 30-minute grant). Dangerous commands always ask.",
       policyHintAskAll: "Every tool call requires approval, including read. Most restrictive.",
@@ -340,7 +386,24 @@
       clickToExpand: "点击一行展开输出。", authorizedClients: "已授权客户端",
       clientsHint: "在 Gemini / ChatGPT / Claude 中添加自定义 MCP 应用时填写上方的公网地址，认证信息留空。连接时这里会弹出授权请求，核对请求编号后允许即可。吊销后该客户端的令牌立即失效。",
       langTitle: "Language / 语言",
-      policyAuto: "全部自动", policyAskWrites: "写入和命令需确认", policyAskAll: "每次确认",
+      policyFull: "完全访问", policyAuto: "全部自动", policyAskWrites: "写入和命令需确认", policyAskAll: "每次确认",
+      policyHintFull: "完全不需要审批：所有调用立即执行，包括危险命令（递归删除、强推、改注册表等）。只在信任所有已连接客户端和临时链接时使用。",
+      confirmFull: "完全访问模式下，远程 Agent 可以不经确认执行任何命令，包括危险命令。确定开启吗？",
+      tempLinksTitle: "临时访问链接",
+      tempLinksHint: "拿到链接的人不需要 OAuth 授权就能调用这个 MCP，直到链接过期或被吊销。调用仍受审批策略和暂停开关约束。链接基于当前公网地址生成；使用 Quick Tunnel 时重启后地址会变。",
+      tlLabelPh: "备注（可选）", tlHoursPh: "小时数", tlCreate: "创建链接", tlCustom: "自定义…",
+      ttlHours: (n) => `${n} 小时`, ttlDays: (n) => `${n} 天`,
+      colLink: "链接", colExpires: "到期时间", colUses: "调用次数",
+      tlActive: "有效", tlExpired: "已过期", tlRevoked: "已吊销",
+      tlSetExpiry: "调整有效期…", tlLeft: (s) => `剩余 ${s}`, spanDH: (d, h) => `${d} 天 ${h} 小时`, spanHM: (h, m) => `${h} 小时 ${m} 分`, spanM: (m) => `${m} 分钟`,
+      noTempLinks: "还没有临时链接",
+      tlCopyPrompt: "复制提示词", tlCopyPromptTitle: "复制这个链接和连接提示词，直接粘贴到网页版 Agent 里",
+      copyPromptTitle: "复制提示词文本",
+      copyPromptHelp: "临时链接的“复制提示词”按钮会复制：链接、一个空行、再加这段文字。链接始终取自你点击的那一行，不能在这里修改。留空即使用默认文字。",
+      copyPromptDefault: "快速连接这个 MCP（上面的 URL，Streamable HTTP，无需认证），读一遍服务器说明，明确使用规则，熟悉可用工具，做好处理接下来一系列工作的准备。",
+      copyPromptSave: "保存", copyPromptReset: "恢复默认", copyPromptSaved: "已保存提示词文本", copyPromptCleared: "已恢复默认提示词文本", promptCopied: "已复制链接和提示词",
+      confirmRevokeLink: "吊销后这个链接立即失效，确定吗？", confirmRemoveLink: "从列表中删除这个链接？",
+      tlCreated: "已创建并复制链接", tlBadHours: "请输入 0.1 到 720 之间的小时数。", promptHours: "从现在起的有效小时数（0.1 - 720）",
       policyHintAuto: "所有调用自动执行；危险命令（删除、强推、改注册表等）仍会询问。",
       policyHintAskWrites: "read 自动执行；write、edit 和命令需要确认，可选“30 分钟内放行”该客户端的同类操作。危险命令每次都询问。",
       policyHintAskAll: "每次调用都需要确认，包括 read。最安全，远程 Agent 会频繁等待。",
@@ -431,6 +494,9 @@
     document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = T(el.dataset.i18nPh); });
     $("mcpHint").innerHTML = T("mcpHintHtml");
     $("namedGuide").innerHTML = T("namedGuideHtml");
+    const ttlSel = $("tlTtl"), ttlVal = ttlSel.value || "1440";
+    ttlSel.innerHTML = ttlOptions() + `<option value="custom">${T("tlCustom")}</option>`;
+    ttlSel.value = ttlVal;
     $("langBtn").textContent = lang === "zh" ? "EN" : "中文";
     document.querySelectorAll("#langSeg button").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
   }
@@ -440,6 +506,14 @@
     if (!t) return "—";
     const s = Math.round((Date.now() - t) / 1000);
     return s < 60 ? T("justNow") : s < 3600 ? T("minsAgo", Math.round(s / 60)) : s < 86400 ? T("hrsAgo", Math.round(s / 3600)) : T("daysAgo", Math.round(s / 86400));
+  };
+  const TTL_PRESETS = [60, 120, 360, 720, 1440, 2880, 4320, 10080];
+  const ttlLabel = (m) => m < 1440 ? T("ttlHours", m / 60) : T("ttlDays", m / 1440);
+  const ttlOptions = () => TTL_PRESETS.map((m) => `<option value="${m}">${ttlLabel(m)}</option>`).join("");
+  const dateTime = (t) => new Date(t).toLocaleString(lang === "zh" ? "zh-CN" : "en-US", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const span = (ms) => {
+    const m = Math.max(1, Math.round(ms / 60000));
+    return m >= 1440 ? T("spanDH", Math.floor(m / 1440), Math.floor((m % 1440) / 60)) : m >= 60 ? T("spanHM", Math.floor(m / 60), m % 60) : T("spanM", m);
   };
   const dur = (ms) => ms == null ? "—" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
   const categoryOf = (tool) => tool === "read" ? "read" : (tool === "write" || tool === "edit") ? "write" : "shell";
@@ -503,9 +577,10 @@
     $("sRunning").textContent = state.activities.filter((a) => a.status === "running").length;
     $("sClients").textContent = state.clients.length;
     $("sClientNames").textContent = state.clients.map((c) => c.name).join(" · ") || T("none");
-    const policyMap = { auto: T("policyAuto"), "ask-writes": T("policyAskWrites"), "ask-all": T("policyAskAll") };
-    const policyHintMap = { auto: T("policyHintAuto"), "ask-writes": T("policyHintAskWrites"), "ask-all": T("policyHintAskAll") };
+    const policyMap = { full: T("policyFull"), auto: T("policyAuto"), "ask-writes": T("policyAskWrites"), "ask-all": T("policyAskAll") };
+    const policyHintMap = { full: T("policyHintFull"), auto: T("policyHintAuto"), "ask-writes": T("policyHintAskWrites"), "ask-all": T("policyHintAskAll") };
     $("sPolicy").textContent = policyMap[s.policy];
+    $("sPolicy").style.color = s.policy === "full" ? "var(--bad)" : "";
     $("sUptime").textContent = T("uptime", Math.round(s.uptimeSeconds / 60));
     document.querySelectorAll("#policySeg button").forEach((b) => b.classList.toggle("on", b.dataset.p === s.policy));
     $("policyHint").textContent = policyHintMap[s.policy];
@@ -519,12 +594,16 @@
       ${f.isDefault ? "" : `<button class="small" data-folder="${esc(f.path)}" data-act="default">${T("makeDefault")}</button>`}
       <button class="small danger" data-folder="${esc(f.path)}" data-act="remove">${T("remove")}</button></div>`).join("") || `<div class="empty">${T("noFolders")}</div>`;
     $("tools").textContent = s.tools.join(", ");
-    renderAlerts(); renderActivities(); renderClients(); renderTunnel(); renderHealth(); renderExt();
+    $("cpText").placeholder = T("copyPromptDefault");
+    if (!cpDirty && document.activeElement !== $("cpText")) $("cpText").value = s.copyPromptText || "";
+    renderAlerts(); renderActivities(); renderClients(); renderTempLinks(); renderTunnel(); renderHealth(); renderExt();
     const pending = state.approvals.length + state.authRequests.length;
     document.title = pending ? T("pendingTitle", pending) : "pi-mcp-bridge";
   }
 
-  let modeDraft = null, hostDirty = false;
+  let modeDraft = null, hostDirty = false, cpDirty = false;
+  /** 复制提示词：链接 + 空行 + 自定义文字（留空时用当前语言的默认文字）。 */
+  const promptFor = (url) => `${url}\n\n${(state.status.copyPromptText || "").trim() || T("copyPromptDefault")}`;
   function renderTunnel() {
     const t = state.tunnel, mode = modeDraft || t.mode;
     const tunnelText = { stopped: [T("tStopped"), ""], starting: [T("tStarting"), "warn"], connected: [T("tConnected"), "ok"], error: [T("tError"), "bad"] };
@@ -685,6 +764,43 @@
       || `<tr><td colspan="6" class="empty">${T("noClients")}</td></tr>`;
   }
 
+  function renderTempLinks() {
+    // 用户正在操作某行的有效期下拉框时不重绘，免得下拉框被替换。
+    if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.tlExp) return;
+    const statusPill = { active: [T("tlActive"), "ok"], expired: [T("tlExpired"), "warn"], revoked: [T("tlRevoked"), "bad"] };
+    $("tempLinks").innerHTML = state.tempLinks.map((l) => {
+      const [label, cls] = statusPill[l.status];
+      const live = l.status === "active";
+      const expires = live ? `${dateTime(l.expiresAt)}<div class="sub">${esc(T("tlLeft", span(l.expiresAt - Date.now())))}</div>` : dateTime(l.revokedAt || l.expiresAt);
+      const actions = live
+        ? `<select class="inp" data-tl-exp="${l.id}" style="font-size:12px;padding:2px 4px"><option value="">${T("tlSetExpiry")}</option>${ttlOptions()}<option value="custom">${T("tlCustom")}</option></select>
+           <button class="small" data-copy-text="${esc(l.url)}">${T("copy")}</button><button class="small primary" data-copy-prompt="${esc(l.url)}" title="${esc(T("tlCopyPromptTitle"))}">${T("tlCopyPrompt")}</button><button class="small danger" data-tl-revoke="${l.id}">${T("revoke")}</button>`
+        : `<button class="small danger" data-tl-remove="${l.id}">${T("remove")}</button>`;
+      return `<tr><td>${l.label ? `<strong>${esc(l.label)}</strong>` : ""}<div class="mono" style="${live ? "" : "opacity:.5"}">${esc(l.url)}</div></td>
+        <td><span class="pill ${cls}">${label}</span></td><td class="sub">${expires}</td><td class="sub">${ago(l.lastUsedAt)}</td><td class="sub">${l.uses}</td>
+        <td><div class="row" style="gap:4px;justify-content:flex-end">${actions}</div></td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="empty">${T("noTempLinks")}</td></tr>`;
+  }
+
+  /** 读取小时数，返回分钟；无效时返回 null。 */
+  function hoursToMinutes(text) {
+    const h = Number(String(text ?? "").trim());
+    return Number.isFinite(h) && h >= 0.1 && h <= 720 ? Math.round(h * 60) : null;
+  }
+
+  document.addEventListener("change", async (e) => {
+    const t = e.target;
+    try {
+      if (t.id === "tlTtl") { $("tlHours").style.display = t.value === "custom" ? "" : "none"; return; }
+      if (t.dataset && t.dataset.tlExp) {
+        let minutes = t.value === "custom" ? hoursToMinutes(prompt(T("promptHours"), "24")) : Number(t.value);
+        t.value = ""; t.blur();
+        if (!minutes) return;
+        await api("/api/temp-links", { action: "expiry", id: t.dataset.tlExp, minutes }); await refresh();
+      }
+    } catch (err) { showError(err); }
+  });
+
   async function setLanguage(next) {
     lang = next;
     if (state) render();
@@ -714,7 +830,28 @@
       } else if (t.dataset.revoke) {
         if (confirm(T("confirmRevoke"))) { await api(`/api/clients/${t.dataset.revoke}/revoke`, {}); await refresh(); }
       } else if (t.dataset.p) {
+        if (t.dataset.p === "full" && state.status.policy !== "full" && !confirm(T("confirmFull"))) return;
         await api("/api/policy", { mode: t.dataset.p }); await refresh();
+      } else if (t.id === "tlCreate") {
+        const sel = $("tlTtl").value;
+        const minutes = sel === "custom" ? hoursToMinutes($("tlHours").value) : Number(sel);
+        if (!minutes) { showError(new Error(T("tlBadHours"))); return; }
+        const r = await api("/api/temp-links", { action: "create", label: $("tlLabel").value, minutes });
+        $("tlLabel").value = "";
+        await refresh();
+        await copyText(r.url); toast(T("tlCreated"));
+      } else if (t.dataset.tlRevoke) {
+        if (confirm(T("confirmRevokeLink"))) { await api("/api/temp-links", { action: "revoke", id: t.dataset.tlRevoke }); await refresh(); }
+      } else if (t.dataset.tlRemove) {
+        if (confirm(T("confirmRemoveLink"))) { await api("/api/temp-links", { action: "remove", id: t.dataset.tlRemove }); await refresh(); }
+      } else if (t.dataset.copyPrompt) {
+        await copyText(promptFor(t.dataset.copyPrompt)); toast(T("promptCopied"));
+      } else if (t.id === "cpSave" || t.id === "cpReset") {
+        if (t.id === "cpReset") $("cpText").value = "";
+        const r = await api("/api/copy-prompt", { text: $("cpText").value });
+        cpDirty = false; toast(r.text ? T("copyPromptSaved") : T("copyPromptCleared")); await refresh();
+      } else if (t.dataset.copyText) {
+        await copyText(t.dataset.copyText);
       } else if (t.dataset.folder) {
         const f = state.status.folders.find((x) => x.path === t.dataset.folder);
         const act = t.dataset.act;
@@ -776,7 +913,7 @@
   }
   applyStaticI18n();
   setInterval(() => { if (state && state.approvals.length) renderAlerts(); }, 1000);
-  document.addEventListener("input", (e) => { if (e.target.id === "tHost") hostDirty = true; });
+  document.addEventListener("input", (e) => { if (e.target.id === "tHost") hostDirty = true; if (e.target.id === "cpText") cpDirty = true; });
   setInterval(refresh, 30000);
   refresh(); connect();
 })();

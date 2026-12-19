@@ -109,6 +109,8 @@ export class Approvals {
   }
 
   async check(ctx: CallContext): Promise<CheckResult> {
+    // 完全访问：不做任何审批，危险命令也直接放行。
+    if (this.mode === "full") return { ok: true };
     const command = ctx.category === "shell" && typeof ctx.args.command === "string" ? ctx.args.command : undefined;
     const danger = command ? dangerReason(command, this.extraPatterns) : undefined;
     const needs = danger !== undefined || this.mode === "ask-all" || (this.mode === "ask-writes" && ctx.category !== "read");
@@ -160,6 +162,13 @@ export class Approvals {
     }
     if (decision === "aborted") return { ok: false, reason: "The request was cancelled by the client." };
     return { ok: false, reason: `The user denied this ${ctx.tool} call on their PC${danger ? ` (flagged: ${danger})` : ""}. Do not retry the same action; ask the user how to proceed.` };
+  }
+
+  /** 切换策略。切到完全访问时，正在等待的审批一并放行。 */
+  setMode(mode: PolicyMode): void {
+    this.mode = mode;
+    if (mode === "full") for (const entry of [...this.pending.values()]) entry.resolve("once");
+    this.hub.changed("approvals");
   }
 
   decide(id: string, decision: Decision): boolean {

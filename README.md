@@ -155,8 +155,9 @@ mcp read <server> <uri>                     # Read an MCP resource
 ## Security Model
 
 - **OAuth 2.1 + Hashed Tokens**: Access tokens (1 h) and rotating refresh tokens (30 d) are stored only as SHA-256 hashes in `auth.json`. Revoke any client instantly from the **Clients** tab.
-- **Approval Policies**: Switch live between `Auto`, `Ask on writes & shell` (default, with optional 30-minute category grant), and `Ask every time`. Pending calls time out and auto-deny after 80 s.
-- **Dangerous Command Guard**: Commands matching destructive patterns (`rm -rf`, `Remove-Item -Recurse`, `git reset --hard`, `git push --force`, `reg delete`, pipe-to-shell downloads, etc. — see [src/policy.ts](src/policy.ts)) **always** require explicit confirmation regardless of policy.
+- **Temporary Access Links**: In the **Clients** tab, create a link like `https://<host>/mcp/t/<uuid>` that works without OAuth. It expires after 24 h by default (choose 1 h to 7 days, or a custom number of hours), its expiry can be changed later, and revoking it cuts access immediately. Link calls still follow the approval policy and the pause switch. Links are stored in `temp-links.json` so the panel can copy them again. Each link has a **Copy prompt** button that copies the link plus a short connection prompt for pasting into a web agent; the prompt text is editable in **Settings**.
+- **Approval Policies**: Switch live between `Full access`, `Auto`, `Ask on writes & shell` (default, with optional 30-minute category grant), and `Ask every time`. `Full access` approves every call, including dangerous commands, without asking. Pending calls time out and auto-deny after 80 s.
+- **Dangerous Command Guard**: Commands matching destructive patterns (`rm -rf`, `Remove-Item -Recurse`, `git reset --hard`, `git push --force`, `reg delete`, pipe-to-shell downloads, etc. — see [src/policy.ts](src/policy.ts)) require explicit confirmation under every policy except `Full access`.
 - **Important note on shell access**: Folder allowlists restrict `read`/`write`/`edit` and the shell's initial `cwd`, but shell commands execute with your OS user privileges. Watch out for prompt injection in untrusted files/webpages, keep approval enabled, and use **Pause remote access** whenever unattended.
 
 ---

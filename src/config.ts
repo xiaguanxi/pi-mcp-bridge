@@ -10,7 +10,8 @@ export interface ImageOptions {
   jpegQuality: number;
 }
 
-export type PolicyMode = "auto" | "ask-writes" | "ask-all";
+/** full：完全访问，任何调用（包括危险命令）都不需要审批。 */
+export type PolicyMode = "full" | "auto" | "ask-writes" | "ask-all";
 export type Language = "en" | "zh";
 
 export interface FolderConfig {
@@ -89,6 +90,8 @@ export interface Config {
   mcp: McpConfig;
   /** 追加到服务器说明末尾的自定义文字。 */
   instructionsExtra: string;
+  /** 面板“复制提示词”按钮放在链接后面的文字。留空时用面板内置的默认文字（随界面语言）。 */
+  copyPromptText: string;
   cloudflaredPath?: string;
   /** Named Tunnel 的连接器 token（Cloudflare 后台 → Tunnels → 安装连接器里的那串）。也可用环境变量 PI_MCP_BRIDGE_TUNNEL_TOKEN。 */
   tunnelToken?: string;
@@ -258,7 +261,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): Config {
     token: file.token,
     allowPathToken: file.allowPathToken ?? false,
     passphrase: file.passphrase,
-    policy: file.policy ?? "ask-writes",
+    policy: (["full", "auto", "ask-writes", "ask-all"] as const).find((p) => p === file.policy) ?? "ask-writes",
     approvalTimeoutSeconds: file.approvalTimeoutSeconds ?? 80,
     dangerousPatterns: file.dangerousPatterns ?? [],
     language: file.language === "zh" ? "zh" : "en",
@@ -284,6 +287,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): Config {
       callTimeoutSeconds: file.mcp.callTimeoutSeconds ?? 600,
     },
     instructionsExtra: file.instructionsExtra ?? "",
+    copyPromptText: typeof file.copyPromptText === "string" ? file.copyPromptText : "",
     cloudflaredPath: file.cloudflaredPath,
     tunnelToken: process.env.PI_MCP_BRIDGE_TUNNEL_TOKEN || file.tunnelToken,
     publicHostname: file.publicHostname,

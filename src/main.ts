@@ -50,7 +50,7 @@ function openBrowser(url: string): void {
   }
 }
 
-const policyText = { auto: "全部自动（危险命令仍需确认）", "ask-writes": "写入和命令需确认", "ask-all": "每次确认" }[config.policy];
+const policyText = { full: "完全访问（不需要任何审批）", auto: "全部自动（危险命令仍需确认）", "ask-writes": "写入和命令需确认", "ask-all": "每次确认" }[config.policy];
 const folders = app.workspace.list();
 console.log("");
 console.log(`pi-mcp-bridge 已启动`);

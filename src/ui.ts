@@ -8,6 +8,7 @@ import { FAVICON_ICO, ICON_PNG, ICON_SVG } from "./icon.ts";
 import type { Approvals, Decision } from "./policy.ts";
 import type { McpRegistry } from "./mcp-registry.ts";
 import type { SkillRegistry } from "./skills.ts";
+import { tempClient, type TempLinks } from "./temp-links.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface PanelState {
@@ -32,6 +33,7 @@ export interface UiOptions {
   configPath: string;
   hub: Hub;
   auth: AuthStore;
+  tempLinks: TempLinks;
   approvals: Approvals;
   workspace: Workspace;
   skills: SkillRegistry;
@@ -41,6 +43,8 @@ export interface UiOptions {
   /** 桌面外壳退出时调用 /api/shutdown，让后台关闭隧道等子进程后退出。 */
   onShutdown: () => void;
   language: { get(): Language; set(lang: Language): void };
+  /** “复制提示词”的自定义文字，空字符串表示用默认文字。 */
+  copyPrompt: { get(): string; set(text: string): void };
   state: () => PanelState;
   tunnelControl: TunnelControl;
 }
@@ -90,6 +94,7 @@ export function startUi(opts: UiOptions): Promise<Server> {
         paused: opts.hub.paused,
         policy: opts.approvals.mode,
         language: opts.language.get(),
+        copyPromptText: opts.copyPrompt.get(),
         publicUrl: s.publicUrl,
         folders: opts.workspace.list(),
         tools: s.tools,
@@ -109,6 +114,21 @@ export function startUi(opts: UiOptions): Promise<Server> {
         lastUsedAt: c.last_used_at,
         grants: opts.approvals.grantsFor(c.client_id),
       })),
+      tempLinks: opts.tempLinks.list().map((l) => {
+        const now = Date.now();
+        return {
+          id: l.id,
+          label: l.label,
+          url: `${s.publicUrl}/t/${l.id}`,
+          status: l.revoked_at ? "revoked" : l.expires_at <= now ? "expired" : "active",
+          createdAt: l.created_at,
+          expiresAt: l.expires_at,
+          revokedAt: l.revoked_at,
+          lastUsedAt: l.last_used_at,
+          uses: l.uses,
+          grants: opts.approvals.grantsFor(tempClient(l).clientId),
+        };
+      }),
       authRequests: opts.auth.pendingRequests().map((r) => ({ id: r.id, client: r.client_name, redirectHost: safeHost(r.redirect_uri), ip: r.ip, createdAt: r.created_at })),
       approvals: opts.approvals.list(),
       activities: opts.hub.activities.slice(0, 150),
@@ -292,6 +312,27 @@ export function startUi(opts: UiOptions): Promise<Server> {
       json(res, ok ? 200 : 404, { ok });
       return;
     }
+    if (url.pathname === "/api/temp-links") {
+      const action = body.action;
+      const id = typeof body.id === "string" ? body.id : "";
+      if (action === "create") {
+        const link = opts.tempLinks.create({ label: typeof body.label === "string" ? body.label : undefined, minutes: body.minutes });
+        json(res, 200, { ok: true, id: link.id, url: `${opts.state().publicUrl}/t/${link.id}`, expiresAt: link.expires_at });
+        return;
+      }
+      let ok: boolean;
+      if (action === "expiry") ok = opts.tempLinks.setExpiry(id, body.minutes) !== undefined;
+      else if (action === "revoke" || action === "remove") {
+        const link = opts.tempLinks.get(id);
+        ok = action === "revoke" ? opts.tempLinks.revoke(id) : opts.tempLinks.remove(id);
+        if (link) opts.approvals.clearGrants(tempClient(link).clientId);
+      } else {
+        json(res, 400, { error: "action must be create, expiry, revoke or remove" });
+        return;
+      }
+      json(res, ok ? 200 : 404, { ok });
+      return;
+    }
     if (url.pathname === "/api/pause") {
       opts.hub.setPaused(body.paused === true);
       json(res, 200, { ok: true, paused: opts.hub.paused });
@@ -307,13 +348,27 @@ export function startUi(opts: UiOptions): Promise<Server> {
       json(res, 200, { ok: true, language: lang });
       return;
     }
-    if (url.pathname === "/api/policy") {
-      const mode = body.mode as PolicyMode;
-      if (mode !== "auto" && mode !== "ask-writes" && mode !== "ask-all") {
-        json(res, 400, { error: "mode must be auto, ask-writes or ask-all" });
+    if (url.pathname === "/api/copy-prompt") {
+      if (typeof body.text !== "string") {
+        json(res, 400, { error: "text must be a string" });
         return;
       }
-      opts.approvals.mode = mode;
+      const text = body.text.trim();
+      if (text.length > 4000) {
+        json(res, 400, { error: "text is too long (max 4000 characters)" });
+        return;
+      }
+      opts.copyPrompt.set(text);
+      json(res, 200, { ok: true, text });
+      return;
+    }
+    if (url.pathname === "/api/policy") {
+      const mode = body.mode as PolicyMode;
+      if (mode !== "full" && mode !== "auto" && mode !== "ask-writes" && mode !== "ask-all") {
+        json(res, 400, { error: "mode must be full, auto, ask-writes or ask-all" });
+        return;
+      }
+      opts.approvals.setMode(mode);
       saveConfigPatch(opts.configPath, { policy: mode });
       opts.hub.changed("status");
       json(res, 200, { ok: true, mode });

@@ -7,6 +7,7 @@ import { FAVICON_ICO, ICON_PNG, ICON_SVG } from "./icon.ts";
 import type { Logger } from "./log.ts";
 import type { CallInfo, McpHandler } from "./mcp.ts";
 import { handleOAuth } from "./oauth-http.ts";
+import { tempClient, type TempLinks } from "./temp-links.ts";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
@@ -22,6 +23,7 @@ export interface ServerOptions {
   passphrase: string;
   mcp: McpHandler;
   auth: AuthStore;
+  tempLinks: TempLinks;
   logger: Logger;
   files: FileShare;
 }
@@ -88,7 +90,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
-    const logPath = url.pathname.replace(opts.token, "<token>");
+    const logPath = url.pathname.replace(opts.token, "<token>").replace(/\/mcp\/t\/[^/]+/, "/mcp/t/<link>");
     const ua = String(req.headers["user-agent"] ?? "").slice(0, 60);
     const ip = String(req.headers["cf-connecting-ip"] ?? req.socket.remoteAddress ?? "");
     const base = { method: req.method ?? "?", path: logPath, ua, ip };
@@ -154,25 +156,37 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     if (url.pathname.startsWith("/.well-known/") || url.pathname.startsWith("/oauth/")) {
       const bytes = await handleOAuth(req, res, url, { store: opts.auth, base: publicUrl, passphrase: opts.passphrase, ip, language: opts.language?.(), readBody: () => readBody(req) });
       if (bytes !== undefined) {
-        done(res.statusCode, bytes, { path: url.pathname.replace(/^(\/oauth\/\w+).*/, "$1") });
+        done(res.statusCode, bytes, { path: logPath.replace(/^(\/oauth\/\w+).*/, "$1") });
         return;
       }
       done(404, send(res, 404, { error: "not found" }));
       return;
     }
 
-    const pathToken = url.pathname.startsWith("/mcp/") ? url.pathname.slice(5) : undefined;
-    if (url.pathname !== "/mcp" && pathToken === undefined) {
+    // 临时访问链接：/mcp/t/<uuid>，凭链接本身访问，不需要 OAuth。
+    const tempMatch = /^\/mcp\/t\/([^/]+)\/?$/.exec(url.pathname);
+    const pathToken = !tempMatch && url.pathname.startsWith("/mcp/") ? url.pathname.slice(5) : undefined;
+    if (url.pathname !== "/mcp" && pathToken === undefined && !tempMatch) {
       done(404, send(res, 404, { error: "not found" }));
       return;
     }
 
-    // 认证：OAuth 访问令牌 → 本机静态 token（Bearer 头）→ 兼容模式的路径 token。
+    // 认证：临时链接 → OAuth 访问令牌 → 本机静态 token（Bearer 头）→ 兼容模式的路径 token。
     const auth = String(req.headers.authorization ?? "");
     const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
     let clientId: string | undefined;
     let clientName = "";
-    if (bearer) {
+    if (tempMatch) {
+      const check = opts.tempLinks.check(tempMatch[1]!);
+      if (!check.ok) {
+        // 不返回 WWW-Authenticate，避免客户端转去走 OAuth。
+        const status = check.reason === "unknown" ? 404 : 403;
+        const error = check.reason === "unknown" ? "unknown temporary link" : `temporary link ${check.reason}`;
+        done(status, send(res, status, { error }), { note: `temp link ${check.reason}` });
+        return;
+      }
+      ({ clientId, clientName } = tempClient(check.link));
+    } else if (bearer) {
       const client = opts.auth.verify(bearer);
       if (client) {
         clientId = client.client_id;

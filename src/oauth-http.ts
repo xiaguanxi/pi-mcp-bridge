@@ -123,6 +123,8 @@ export async function handleOAuth(req: IncomingMessage, res: ServerResponse, url
     res.end();
     return 0;
   }
+  // 临时链接不需要 OAuth：不给它发布受保护资源元数据，客户端就不会尝试授权流程。
+  if (p.startsWith("/.well-known/oauth-protected-resource/mcp/t/")) return json(res, 404, { error: "temporary links do not use OAuth" });
   if (method === "GET" && (p === "/.well-known/oauth-protected-resource" || p.startsWith("/.well-known/oauth-protected-resource/"))) {
     return json(res, 200, protectedResourceMetadata(ctx.base));
   }

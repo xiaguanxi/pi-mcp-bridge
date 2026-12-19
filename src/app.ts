@@ -10,6 +10,7 @@ import { McpHandler } from "./mcp.ts";
 import { McpRegistry, mcpSection, type McpServerView } from "./mcp-registry.ts";
 import { Approvals } from "./policy.ts";
 import { startServer } from "./server.ts";
+import { TempLinks } from "./temp-links.ts";
 import { SkillRegistry, skillsSection, type Skill } from "./skills.ts";
 import { createTools } from "./tools.ts";
 import { TunnelManager, type TunnelMode, cloudflaredVersion } from "./tunnel.ts";
@@ -31,12 +32,13 @@ export interface App {
   toolNames: string[];
   hub: Hub;
   auth: AuthStore;
+  tempLinks: TempLinks;
   approvals: Approvals;
   workspace: Workspace;
   close(): Promise<void>;
 }
 
-function instructions(config: Config, shellName: string, workspace: Workspace, skills: Skill[], servers: McpServerView[]): string {
+function instructions(config: Config, approvals: Approvals, shellName: string, workspace: Workspace, skills: Skill[], servers: McpServerView[]): string {
   const def = workspace.defaultDir();
   const writable = workspace.writable().slice(1);
   const readOnly = workspace.readOnly();
@@ -50,7 +52,7 @@ function instructions(config: Config, shellName: string, workspace: Workspace, s
     `${where} Paths may be absolute or relative to the default directory; access outside these folders is rejected.`,
     `Each tool call crosses an intercontinental tunnel (about 0.5 s per call), so batch work: for multi-step tasks write one script with write, run it once with ${shellName}, and have it print the numbers, paths and pass/fail checks the next decision needs. Chain dependent commands in one call.`,
     `Long commands return a task_id instead of blocking; call ${shellName} again with that task_id to collect more output.`,
-    `Some calls need the user's approval on the PC; such a call waits up to ${config.approvalTimeoutSeconds}s. If a call is denied, do not retry it unchanged.`,
+    ...(approvals.mode === "full" ? [] : [`Some calls need the user's approval on the PC; such a call waits up to ${config.approvalTimeoutSeconds}s. If a call is denied, do not retry it unchanged.`]),
     `Use read to view images (png, jpg, gif, webp, bmp); large images are downscaled automatically.`,
   ];
   const section = skillsSection(skills, shellName);
@@ -72,6 +74,7 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
   const files = new FileShare();
   const hub = new Hub();
   const auth = new AuthStore(config.dataDir, hub);
+  const tempLinks = new TempLinks(config.dataDir, hub);
   const approvals = new Approvals({ mode: config.policy, timeoutSeconds: config.approvalTimeoutSeconds, extraPatterns: config.dangerousPatterns, hub });
 
   // 目录 → Skill（工作区里的 .agents/skills 跟随启用的目录）→ 只读白名单。
@@ -104,7 +107,7 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
 
   const toolSet = createTools(config, workspace.guard, files, () => workspace.cwd(), shellSetup);
   const mcp = new McpHandler(() => toolSet.tools(), {
-    instructions: () => instructions(config, toolSet.shell.name, workspace, skills.activeSkills(), mcpServers.activeServers()),
+    instructions: () => instructions(config, approvals, toolSet.shell.name, workspace, skills.activeSkills(), mcpServers.activeServers()),
     maxConcurrentCalls: config.maxConcurrentCalls,
     imageEncoding: config.imageEncoding,
     hub,
@@ -113,6 +116,7 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
 
   // 隧道设置可在面板里修改；这里保存当前值，修改后写回配置文件。
   let language: Language = config.language;
+  let copyPromptText = config.copyPromptText;
   const tunnelSettings = { mode: config.tunnel as TunnelMode, hostname: config.publicHostname, token: config.tunnelToken };
   // 隧道在服务监听后创建，这样 Quick Tunnel 指向的是实际绑定的端口。
   let tunnel: TunnelManager | undefined;
@@ -126,6 +130,7 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
     passphrase: config.passphrase,
     mcp,
     auth,
+    tempLinks,
     logger,
     files,
   });
@@ -175,6 +180,7 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
     configPath: config.configPath,
     hub,
     auth,
+    tempLinks,
     approvals,
     workspace,
     skills,
@@ -185,6 +191,14 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
       set(next) {
         language = next;
         saveConfigPatch(config.configPath, { language: next });
+        hub.changed("status");
+      },
+    },
+    copyPrompt: {
+      get: () => copyPromptText,
+      set(text) {
+        copyPromptText = text;
+        saveConfigPatch(config.configPath, { copyPromptText: text });
         hub.changed("status");
       },
     },
@@ -236,6 +250,7 @@ export async function startApp(config: Config, logger = new Logger(config.dataDi
     toolNames,
     hub,
     auth,
+    tempLinks,
     approvals,
     workspace,
     onShutdown(fn) {
