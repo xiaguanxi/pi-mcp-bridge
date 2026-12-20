@@ -12,7 +12,7 @@
     <RootNamespace>PiMcpBridge.Desktop</RootNamespace>
     <ApplicationIcon>pi-mcp-bridge.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.2</Version>
+    <Version>0.3.0</Version>
     <Product>pi-mcp-bridge</Product>
     <SatelliteResourceLanguages>en;zh-Hans</SatelliteResourceLanguages>
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
