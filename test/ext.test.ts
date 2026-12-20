@@ -129,11 +129,11 @@ describe("M3: skills and local MCP", () => {
     assert.equal(fake.status, "stopped", "servers start lazily");
     const remote = s.mcp.servers.find((x: any) => x.name === "remote");
     assert.equal(remote.kind, "remote");
-    assert.match(remote.error, /暂不支持/);
+    assert.equal(remote.error, undefined);
     const text = await instructions();
     assert.match(text, /`mcp` command/);
     assert.match(text, /- fake/);
-    assert.doesNotMatch(text, /- remote/);
+    assert.match(text, /- remote/);
   });
 
   it("calls local MCP tools through the mcp command in the shell", async () => {

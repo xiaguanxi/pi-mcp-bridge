@@ -305,8 +305,8 @@
       toolsTitle: "Exposed MCP tools",
       skillsTitle: "Skills", refresh: "Refresh", addSkillDir: "Add skill folder…",
       skillsHint: "Enabled skills are listed in server instructions (name, description, SKILL.md path) so the model loads them on demand via read. Disabling a source hides all skills inside it; earlier sources win on name collisions.",
-      localMcpTitle: "Local MCP servers", reloadConfig: "Reload configs", addMcpFile: "Add config file…",
-      mcpHintHtml: `The model calls these servers from the shell using the <span class="mono">mcp</span> command (<span class="mono">mcp tools &lt;server&gt;</span>, <span class="mono">mcp call &lt;server&gt; &lt;tool&gt; key=value</span>) without bloating the remote tool list. Servers start on first use and stop after 15 minutes idle.`,
+      localMcpTitle: "MCP servers", reloadConfig: "Reload configs", addMcpFile: "Add config file…",
+      mcpHintHtml: `Supports local stdio and remote HTTP/SSE servers. The model calls them from the shell using the <span class="mono">mcp</span> command (<span class="mono">mcp tools &lt;server&gt;</span>, <span class="mono">mcp call &lt;server&gt; &lt;tool&gt; key=value</span>) without bloating the remote tool list. Servers connect on first use and stop after 15 minutes idle.`,
       foldersTitle: "Allowed folders", addFolder: "Add folder…",
       folderRule1: "· Disabled folders are hidden from the model and blocked for read/write/shell. Changes apply immediately without restarting.",
       folderRule2: "· The first enabled read-write folder is the default working directory for relative paths and shell commands.",
@@ -412,8 +412,8 @@
       toolsTitle: "工具",
       skillsTitle: "Skill", refresh: "刷新", addSkillDir: "添加 Skill 目录…",
       skillsHint: "启用的 Skill 会写进服务器说明（名称、一句话描述、SKILL.md 路径），模型需要时用 read 读取全文。关闭来源会同时关闭其中所有 Skill；同名 Skill 以排在前面的为准。",
-      localMcpTitle: "本机 MCP", reloadConfig: "重新读取配置", addMcpFile: "添加配置文件…",
-      mcpHintHtml: `模型在命令行里用 <span class="mono">mcp</span> 命令调用这些服务器（<span class="mono">mcp tools &lt;服务器&gt;</span>、<span class="mono">mcp call &lt;服务器&gt; &lt;工具&gt; key=value</span>），不会占用远程工具列表。服务器第一次被调用时启动，空闲 15 分钟后自动停止。`,
+      localMcpTitle: "MCP 服务器", reloadConfig: "重新读取配置", addMcpFile: "添加配置文件…",
+      mcpHintHtml: `支持本机 stdio 与远程 HTTP/SSE 服务器。模型在命令行里用 <span class="mono">mcp</span> 命令调用它们（<span class="mono">mcp tools &lt;服务器&gt;</span>、<span class="mono">mcp call &lt;服务器&gt; &lt;工具&gt; key=value</span>），不会占用远程工具列表。服务器第一次被调用时启动/连接，空闲 15 分钟后自动停止。`,
       foldersTitle: "模型可访问的目录", addFolder: "添加目录…",
       folderRule1: "· 关闭的目录对模型不可见：不出现在服务器说明里，读写和命令都会被拒绝。改动立即生效，不需要重启或重新连接。",
       folderRule2: "· 第一个启用的读写目录是默认工作目录：模型给出的相对路径、命令的默认工作目录都从这里算起。",
@@ -661,11 +661,12 @@
       const rows = servers.map((s) => {
         const [label, cls] = mcpStatus[s.status];
         const isOpen = srvOpen.has(s.name + "@" + s.source);
-        const actions = !s.active || s.kind !== "stdio" ? "" : s.status === "running"
+        const kindBadge = s.kind === "remote" ? `<span class="pill">${s.transport === "sse" ? "SSE" : s.transport === "http" ? "HTTP" : "HTTP/SSE"}</span>` : "";
+        const actions = !s.active || !s.command ? "" : s.status === "running"
           ? `<button class="small" data-ext="mc-restart" data-name="${esc(s.name)}">${T("restart")}</button><button class="small" data-ext="mc-stop" data-name="${esc(s.name)}">${T("stop")}</button>`
           : `<button class="small" data-ext="mc-start" data-name="${esc(s.name)}">${s.status === "starting" ? T("starting") : T("start")}</button>`;
         let html = `<div class="item" style="padding-left:44px"><button class="toggle ${s.enabled ? "on" : ""}" data-ext="mc-server" data-name="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}"></button>
-          <div class="grow"><div><span class="mono" style="${s.active ? "" : "opacity:.5"}">${esc(s.name)}</span> ${s.active ? `<span class="pill ${cls}">${label}</span>` : ""} ${s.shadowedBy ? `<span class="pill warn">${T("shadowedServer")}</span>` : ""} ${s.toolCount ? `<span class="sub">${T("toolsCount", s.toolCount)}</span>` : ""}</div>
+          <div class="grow"><div><span class="mono" style="${s.active ? "" : "opacity:.5"}">${esc(s.name)}</span> ${kindBadge} ${s.active ? `<span class="pill ${cls}">${label}</span>` : ""} ${s.shadowedBy ? `<span class="pill warn">${T("shadowedServer")}</span>` : ""} ${s.toolCount ? `<span class="sub">${T("toolsCount", s.toolCount)}</span>` : ""}</div>
           <div class="sub mono">${esc(s.command)}</div>${s.error ? `<div class="sub" style="color:var(--bad);white-space:pre-wrap">${esc(s.error).slice(0, 600)}</div>` : ""}</div>
           ${s.tools.length ? `<button class="small" data-ext="mc-tools" data-id="${esc(s.name + "@" + s.source)}">${isOpen ? T("hideTools") : T("showTools")}</button>` : ""}${actions}</div>`;
         if (isOpen) html += `<div style="padding:0 0 8px 88px">${s.tools.map((t) => `<div class="sub"><span class="mono">${esc(t.name)}</span> ${esc(t.description)}</div>`).join("")}</div>`;

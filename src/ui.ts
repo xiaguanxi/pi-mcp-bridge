@@ -146,7 +146,14 @@ export function startUi(opts: UiOptions): Promise<Server> {
     try {
       if (route === "servers" && req.method === "GET") {
         json(res, 200, {
-          servers: reg.activeServers().map((s) => ({ name: s.name, status: s.status, tools: s.toolCount ?? null, kind: s.kind, ...(s.error ? { error: s.error } : {}) })),
+          servers: reg.activeServers().map((s) => ({
+            name: s.name,
+            status: s.status,
+            tools: s.toolCount ?? null,
+            kind: s.kind,
+            ...(s.transport ? { transport: s.transport } : {}),
+            ...(s.error ? { error: s.error } : {}),
+          })),
         });
         return;
       }

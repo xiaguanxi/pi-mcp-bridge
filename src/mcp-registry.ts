@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expandHome, type McpConfig, saveConfigPatch } from "./config.ts";
 import type { Hub } from "./hub.ts";
-import { type McpServerSpec, type McpServerStatus, StdioMcpClient } from "./mcp-client.ts";
+import { createMcpClient, type McpClient, type McpServerSpec, type McpServerStatus, type McpTransport } from "./mcp-client.ts";
 
 export interface McpServerView {
   name: string;
@@ -12,6 +12,7 @@ export interface McpServerView {
   active: boolean;
   shadowedBy?: string;
   kind: "stdio" | "remote";
+  transport?: McpTransport;
   command: string;
   status: McpServerStatus;
   error?: string;
@@ -39,6 +40,20 @@ interface Entry {
 const caseInsensitive = process.platform === "win32";
 const same = (a: string, b: string) => (caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b);
 
+/** 展开配置字符串里的 ${env:VAR} 引用；未定义的环境变量保持原样。 */
+function expandEnv(value: string): string {
+  return value.replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, key: string) => process.env[key] ?? match);
+}
+
+function parseRemoteTransport(raw: Record<string, unknown>, fromHttpUrl: boolean, fromSseUrl: boolean): "http" | "sse" | undefined {
+  const hint = (typeof raw.type === "string" ? raw.type : typeof raw.transport === "string" ? raw.transport : "").trim().toLowerCase();
+  if (hint === "sse") return "sse";
+  if (hint === "http" || hint === "streamable-http" || hint === "streamablehttp" || hint === "streamable_http") return "http";
+  if (fromSseUrl) return "sse";
+  if (fromHttpUrl) return "http";
+  return undefined;
+}
+
 function parseSource(file: string): { servers: Entry[]; error?: string; exists: boolean } {
   const full = expandHome(file);
   if (!existsSync(full)) return { servers: [], exists: false };
@@ -56,12 +71,32 @@ function parseSource(file: string): { servers: Entry[]; error?: string; exists: 
     if (!raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>;
     if (r.disabled === true) continue;
+    const command = typeof r.command === "string" && r.command.trim() ? r.command : undefined;
+    const url = typeof r.url === "string"
+      ? r.url
+      : typeof r.serverUrl === "string"
+        ? r.serverUrl
+        : typeof r.httpUrl === "string"
+          ? r.httpUrl
+          : typeof r.sseUrl === "string"
+            ? r.sseUrl
+            : undefined;
+    const headers = r.headers && typeof r.headers === "object" && !Array.isArray(r.headers)
+      ? Object.fromEntries(Object.entries(r.headers as Record<string, unknown>).map(([k, v]) => [k, expandEnv(String(v))]))
+      : undefined;
+    const transport: McpTransport | undefined = command
+      ? "stdio"
+      : url
+        ? parseRemoteTransport(r, typeof r.httpUrl === "string" && !r.url && !r.serverUrl, typeof r.sseUrl === "string" && !r.url && !r.serverUrl && !r.httpUrl)
+        : undefined;
     const spec: McpServerSpec = {
-      command: typeof r.command === "string" ? r.command : undefined,
+      command,
       args: Array.isArray(r.args) ? r.args.map(String) : undefined,
       env: r.env && typeof r.env === "object" ? Object.fromEntries(Object.entries(r.env as Record<string, unknown>).map(([k, v]) => [k, String(v)])) : undefined,
       cwd: typeof r.cwd === "string" ? r.cwd : undefined,
-      url: typeof r.url === "string" ? r.url : typeof r.serverUrl === "string" ? r.serverUrl : typeof r.httpUrl === "string" ? r.httpUrl : undefined,
+      url: url ? expandEnv(url) : undefined,
+      headers,
+      transport,
     };
     servers.push({ name, source: file, spec, specKey: JSON.stringify(spec) });
   }
@@ -69,15 +104,15 @@ function parseSource(file: string): { servers: Entry[]; error?: string; exists: 
 }
 
 /**
- * 本机 MCP 服务器：从各 Agent 的配置文件读取，来源和单个服务器都能开关。
- * 服务器按需启动（第一次调用时），空闲一段时间后停止。模型通过 shell 里的 mcp 命令使用它们，
+ * MCP 服务器注册表（支持本机 stdio 与远程 HTTP / SSE）：从各 Agent 的配置文件读取，来源和单个服务器都能开关。
+ * 服务器按需连接/启动（第一次调用时），空闲一段时间后自动停止。模型通过 shell 里的 mcp 命令使用它们，
  * 所以远程工具列表不会因为服务器数量而膨胀。
  */
 export class McpRegistry {
   private config: McpConfig;
   private readonly configPath?: string;
   private readonly hub: Hub;
-  private readonly clients = new Map<string, { client: StdioMcpClient; specKey: string }>();
+  private readonly clients = new Map<string, { client: McpClient; specKey: string }>();
   private entries: Entry[] = [];
   private sourceViews: McpSourceView[] = [];
   private readonly idleTimer: NodeJS.Timeout;
@@ -126,13 +161,13 @@ export class McpRegistry {
     return !this.config.disabled.includes(name);
   }
 
-  private clientFor(name: string): StdioMcpClient {
+  private clientFor(name: string): McpClient {
     const entry = this.entries.find((e) => e.name === name);
-    if (!entry) throw new Error(`没有名为 ${name} 的本机 MCP 服务器。用 mcp list 查看可用的服务器。`);
+    if (!entry) throw new Error(`没有名为 ${name} 的 MCP 服务器。用 mcp list 查看可用的服务器。`);
     if (!this.isEnabled(name)) throw new Error(`MCP 服务器 ${name} 已被用户关闭。`);
     let slot = this.clients.get(name);
     if (!slot) {
-      slot = { client: new StdioMcpClient(name, entry.spec, () => this.hub.changed("mcp")), specKey: entry.specKey };
+      slot = { client: createMcpClient(name, entry.spec, () => this.hub.changed("mcp")), specKey: entry.specKey };
       this.clients.set(name, slot);
     }
     return slot.client;
@@ -166,9 +201,10 @@ export class McpRegistry {
           active: src.enabled && enabled && !shadowed,
           shadowedBy: shadowed ? owner : undefined,
           kind: spec.command ? "stdio" : "remote",
+          transport: client?.transport ?? spec.transport ?? (spec.command ? "stdio" : undefined),
           command: spec.command ? [spec.command, ...(spec.args ?? [])].join(" ") : spec.url ?? "",
           status: client?.status ?? "stopped",
-          error: client?.error ?? (!spec.command && spec.url ? "远程（URL）MCP 服务器暂不支持" : undefined),
+          error: client?.error ?? (!spec.command && !spec.url ? "缺少 command 或 url" : undefined),
           tools: client ? client.tools.map((t) => ({ name: t.name, description: (t.description ?? "").split("\n")[0]!.slice(0, 200) })) : [],
           toolCount: client && client.tools.length ? client.tools.length : undefined,
           lastUsed: client?.lastUsed || undefined,
@@ -266,13 +302,13 @@ export class McpRegistry {
   }
 }
 
-/** 服务器说明里的本机 MCP 段落。 */
+/** 服务器说明里的 MCP 代理段落（本机 stdio 与远程 HTTP/SSE 均通过 mcp 命令调用）。 */
 export function mcpSection(servers: McpServerView[], shellName: string): string {
-  const usable = servers.filter((s) => s.kind === "stdio");
+  const usable = servers.filter((s) => Boolean(s.command));
   if (usable.length === 0) return "";
   const list = usable.map((s) => `- ${s.name}${s.toolCount ? ` (${s.toolCount} tools)` : ""}`).join("\n");
   const lines = [
-    `Local MCP servers are available through the \`mcp\` command inside ${shellName} (they are not separate tools):`,
+    `MCP servers are available through the \`mcp\` command inside ${shellName} (they are not separate tools):`,
     list,
     "Usage: `mcp list`; `mcp tools <server>` (names and one-line descriptions); `mcp schema <server> <tool>` (full parameters); `mcp call <server> <tool> key=value ...` (values are parsed as JSON when possible), `mcp call <server> <tool> '{\"key\":\"value\"}'`, or for complex arguments write a JSON file and use `mcp call <server> <tool> --args args.json`; `mcp read <server> <uri>` (resources). Output is JSON; images returned by a tool are saved to files whose paths are printed, view them with read. A failed call makes the command exit non-zero. Several calls can be batched in one script.",
   ];

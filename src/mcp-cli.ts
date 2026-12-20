@@ -24,7 +24,7 @@ function argv(): string[] {
 }
 
 const USAGE = `用法：
-  mcp list                                   列出本机 MCP 服务器
+  mcp list                                   列出可用的 MCP 服务器
   mcp tools <server>                         列出工具（名称和一行说明）
   mcp schema <server> <tool>                 查看工具的完整参数
   mcp call <server> <tool> [key=value ...]   调用工具；值能解析成 JSON 时按 JSON（数字、true、对象）处理
