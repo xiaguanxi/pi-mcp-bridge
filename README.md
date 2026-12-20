@@ -133,10 +133,10 @@ Instead of dumping dozens of skills and third-party MCP tools into `tools/list` 
 - **Injection**: Only **active** skills are summarized (name, 1-line description, `SKILL.md` path) inside the MCP server `instructions`. When a task matches, the model calls `read` on `SKILL.md` and follows its workflow.
 - **Security**: Only directories of **enabled** skills are dynamically added to `PathGuard`'s read-only whitelist. Disabled skills cannot even be read if the model guesses their path.
 
-### 2. Local MCP Servers (Lazy stdio pool + `mcp` shell CLI)
+### 2. Local & Remote MCP Servers (Lazy pool + `mcp` shell CLI)
 
 - **Discovery**: Automatically detects existing MCP config files (`mcpServers` JSON format from Antigravity, Gemini CLI, Cursor, Windsurf, Claude Code, Claude Desktop), plus any custom config file you add in the **Skills & MCP** tab. Toggle whole config files or individual servers, and start/stop/restart or inspect tools live.
-- **Lazy Process Pool**: Stdio MCP servers start only on first call and automatically stop after 15 minutes of inactivity (`mcp.idleMinutes`). Remote URL MCP servers are flagged as unsupported.
+- **Lazy Pool (stdio + HTTP/SSE)**: Supports both local `stdio` servers and remote **Streamable HTTP / Legacy HTTP+SSE** servers (`url` / `serverUrl` / `httpUrl` / `sseUrl`, custom `headers` with `${env:VAR}` expansion, optional `type`/`transport`, and automatic Streamable HTTP → SSE fallback). Servers connect only on first call and automatically stop after 15 minutes of inactivity (`mcp.idleMinutes`).
 - **How the model calls them**: Every shell invocation gets a lightweight `mcp` command injected into its environment, authenticated with a **random per-run local key** that can only access `/local/mcp/*` (never approvals or settings, and never exposed on the public port):
 
 ```powershell

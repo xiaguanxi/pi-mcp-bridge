@@ -133,10 +133,10 @@ node src/main.ts
 - **注入方式**：仅将当前**启用且生效**的 Skill 整理为精简摘要（名称、一句话描述、`SKILL.md` 路径）写入 MCP 服务器 `instructions`。模型遇到匹配任务时，先用 `read` 读取对应 `SKILL.md`，再按指引执行脚本。
 - **权限联动**：只有启用的 Skill 所在目录会被动态加入 `PathGuard` 只读白名单；关闭的 Skill 即使模型猜到路径也无法读取。
 
-### 2. 本机 MCP（常驻进程池 + `mcp` 命令）
+### 2. 本机与远程 MCP（按需连接池 + `mcp` 命令）
 
 - **自动发现与管理**：自动读取本机已存在的常见 Agent MCP 配置文件（Antigravity、Gemini CLI、Cursor、Windsurf、Claude Code、Claude Desktop 的 `mcpServers` JSON 格式），也支持在面板手动添加任意配置文件。支持整个配置文件或单个服务器开关，以及手动启动/停止/重启和查看工具列表。
-- **按需常驻进程池**：本机 stdio MCP 服务器在首次调用时按需启动，空闲 15 分钟（`mcp.idleMinutes`）后自动停止释放资源；远程 URL 类型 MCP 会在面板中标出暂不支持。
+- **按需连接池（stdio + HTTP / SSE）**：同时支持本机 `stdio` 与远程 **Streamable HTTP / Legacy HTTP+SSE** MCP 服务器（兼容 `url` / `serverUrl` / `httpUrl` / `sseUrl`、自定义 `headers` 及 `${env:VAR}` 环境变量展开、可选 `type`/`transport`，以及 Streamable HTTP 握手失败自动回退 SSE）。服务器在首次调用时按需启动/连接，空闲 15 分钟（`mcp.idleMinutes`）后自动停止释放资源。
 - **shell 内置 `mcp` 命令**：每次执行命令时，后台会在环境中注入 `mcp` 命令，并通过**每次启动随机生成的独立本机密钥**访问仅限回环的 `/local/mcp/*` 接口（不能审批、不能改设置，也不暴露在公网端口）：
 
 ```powershell
